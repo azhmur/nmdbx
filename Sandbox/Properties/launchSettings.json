@@ -1,0 +1,9 @@
+{
+  "profiles": {
+    "Sandbox": {
+      "commandName": "Project",
+      "nativeDebugging": true,
+      "hotReloadEnabled": false
+    }
+  }
+}

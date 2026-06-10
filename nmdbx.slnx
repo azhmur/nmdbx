@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="nmdbx/nmdbx.csproj" />
+  <Project Path="Sandbox/Sandbox.csproj" />
+</Solution>
