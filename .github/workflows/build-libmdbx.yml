@@ -76,7 +76,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add artifacts/libmdbx || true
+          git add artifacts/libmdbx/**.so || true
           # If there are no changes, exit without error
           if git diff --cached --quiet; then
             echo "No artifact changes to commit"
