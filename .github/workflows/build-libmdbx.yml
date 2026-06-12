@@ -1,0 +1,88 @@
+name: Build libmdbx (Linux)
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build-libmdbx:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build pkg-config autoconf automake libtool cmake python3-pip git
+          python3 -m pip install --upgrade pip
+          python3 -m pip install meson
+
+      - name: Build libmdbx (if present)
+        env:
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          ARTIFACT_ROOT="$GITHUB_WORKSPACE/artifacts/libmdbx/linux/$(uname -m)"
+          mkdir -p "$ARTIFACT_ROOT"
+
+          if [ ! -d "$GITHUB_WORKSPACE/libmdbx" ]; then
+            echo "libmdbx submodule not found at $GITHUB_WORKSPACE/libmdbx"
+            exit 1
+          fi
+
+          cd "$GITHUB_WORKSPACE/libmdbx"
+
+          # Prefer meson, then autotools (configure), then cmake
+          if [ -f meson.build ]; then
+            meson setup builddir --prefix=/usr || meson setup builddir --reconfigure --prefix=/usr
+            meson compile -C builddir --verbose
+            meson install -C builddir --destdir="$ARTIFACT_ROOT"
+          elif [ -f configure ]; then
+            chmod +x configure
+            ./configure --prefix=/usr
+            make -j"$(nproc)"
+            make install DESTDIR="$ARTIFACT_ROOT"
+          elif [ -f CMakeLists.txt ]; then
+            mkdir -p build
+            cd build
+            cmake -DCMAKE_INSTALL_PREFIX=/usr ..
+            make -j"$(nproc)"
+            make install DESTDIR="$ARTIFACT_ROOT"
+          else
+            echo "No recognized build system found in libmdbx"
+            exit 1
+          fi
+
+          echo "Built artifacts installed to: $ARTIFACT_ROOT"
+
+      - name: Show built files
+        run: |
+          ls -la artifacts || true
+          ls -la artifacts/libmdbx || true
+
+      - name: Commit and push built binaries
+        if: always()
+        env:
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add artifacts/libmdbx || true
+          # If there are no changes, exit without error
+          if git diff --cached --quiet; then
+            echo "No artifact changes to commit"
+            exit 0
+          fi
+          git commit -m "CI: build libmdbx binaries for linux"
+          # Push back to the same branch that triggered the workflow
+          REF="${GITHUB_REF#refs/heads/}"
+          git push origin "HEAD:refs/heads/$REF"
