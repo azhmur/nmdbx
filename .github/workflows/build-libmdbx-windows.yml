@@ -29,7 +29,7 @@ jobs:
 
           mkdir -p build
           cd build
-          cmake -DCMAKE_INSTALL_PREFIX=/usr  -DBUILD_SHARED_LIBRARY=ON ..
+          cmake -DCMAKE_INSTALL_PREFIX=/usr -DMDBX_BUILD_TOOLS=OFF ..
           cmake --build . --config Release -- -m:"$(nproc)"
           cmake --install . --prefix "$ARTIFACT_ROOT"/usr
 
