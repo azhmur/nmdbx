@@ -16,23 +16,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
-      - name: Setup MSYS2
-        uses: msys2/setup-msys2@v2
-        with:
-          update: true
-          install: >-
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            python
-            python-pip
-
-      - name: Install Python packages (meson, ninja)
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install meson ninja
-
       - name: Build libmdbx (if present)
         shell: bash
         env:
@@ -49,26 +32,11 @@ jobs:
 
           cd "$GITHUB_WORKSPACE/libmdbx"
 
-          # Prefer meson (with ninja), then autotools (configure), then cmake
-          if [ -f meson.build ]; then
-            meson setup builddir --prefix=/usr || meson setup builddir --reconfigure --prefix=/usr
-            ninja -C builddir
-            DESTDIR="$ARTIFACT_ROOT" ninja -C builddir install
-          elif [ -f configure ]; then
-            chmod +x configure
-            ./configure --prefix=/usr
-            make -j"$(nproc)"
-            make install DESTDIR="$ARTIFACT_ROOT"
-          elif [ -f CMakeLists.txt ]; then
-            mkdir -p build
-            cd build
-            cmake -DCMAKE_INSTALL_PREFIX=/usr ..
-            cmake --build . --config Release -- -j"$(nproc)"
-            cmake --install . --prefix /usr --destdir "$ARTIFACT_ROOT"
-          else
-            echo "No recognized build system found in libmdbx"
-            exit 1
-          fi
+          mkdir -p build
+          cd build
+          cmake -DCMAKE_INSTALL_PREFIX=/usr ..
+          cmake --build . --config Release -- -j"$(nproc)"
+          cmake --install . --prefix /usr --destdir "$ARTIFACT_ROOT"
 
           echo "Built artifacts installed to: $ARTIFACT_ROOT"
 
