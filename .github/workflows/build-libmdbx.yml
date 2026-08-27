@@ -40,7 +40,7 @@ jobs:
 
             mkdir -p build
             cd build
-            cmake -DCMAKE_INSTALL_PREFIX=/usr ..
+            cmake -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_SHARED_LIBRARY=ON .. 
             make -j"$(nproc)"
             make install DESTDIR="$ARTIFACT_ROOT"
 

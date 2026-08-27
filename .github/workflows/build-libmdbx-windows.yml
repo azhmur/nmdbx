@@ -25,16 +25,11 @@ jobs:
           ARTIFACT_ROOT="$GITHUB_WORKSPACE/artifacts/libmdbx/windows/$(uname -m)"
           mkdir -p "$ARTIFACT_ROOT"
 
-          if [ ! -d "$GITHUB_WORKSPACE/libmdbx" ]; then
-            echo "libmdbx submodule not found at $GITHUB_WORKSPACE/libmdbx"
-            exit 1
-          fi
-
           cd "$GITHUB_WORKSPACE/libmdbx"
 
           mkdir -p build
           cd build
-          cmake -DCMAKE_INSTALL_PREFIX=/usr ..
+          cmake -DCMAKE_INSTALL_PREFIX=/usr  -DBUILD_SHARED_LIBRARY=ON ..
           cmake --build . --config Release -- -m:"$(nproc)"
           cmake --install . --prefix "$ARTIFACT_ROOT"/usr
 
