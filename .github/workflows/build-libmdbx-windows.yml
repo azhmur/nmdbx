@@ -36,7 +36,7 @@ jobs:
           cd build
           cmake -DCMAKE_INSTALL_PREFIX=/usr ..
           cmake --build . --config Release -- -m:"$(nproc)"
-          cmake --install . --prefix /usr --destdir "$ARTIFACT_ROOT"
+          cmake --install . --prefix "$ARTIFACT_ROOT"/usr
 
           echo "Built artifacts installed to: $ARTIFACT_ROOT"
 

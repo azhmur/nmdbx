@@ -38,26 +38,11 @@ jobs:
 
           cd "$GITHUB_WORKSPACE/libmdbx"
 
-          # Prefer meson, then autotools (configure), then cmake
-          if [ -f meson.build ]; then
-            meson setup builddir --prefix=/usr || meson setup builddir --reconfigure --prefix=/usr
-            meson compile -C builddir --verbose
-            meson install -C builddir --destdir="$ARTIFACT_ROOT"
-          elif [ -f configure ]; then
-            chmod +x configure
-            ./configure --prefix=/usr
-            make -j"$(nproc)"
-            make install DESTDIR="$ARTIFACT_ROOT"
-          elif [ -f CMakeLists.txt ]; then
             mkdir -p build
             cd build
             cmake -DCMAKE_INSTALL_PREFIX=/usr ..
             make -j"$(nproc)"
             make install DESTDIR="$ARTIFACT_ROOT"
-          else
-            echo "No recognized build system found in libmdbx"
-            exit 1
-          fi
 
           echo "Built artifacts installed to: $ARTIFACT_ROOT"
 
