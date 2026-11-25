@@ -43,14 +43,14 @@ jobs:
             exit 1
           fi
           echo "Using $DLL"
-          cp "$DLL" "$GITHUB_WORKSPACE/nmdbx/mdbx.dll"
+          cp "$DLL" "$GITHUB_WORKSPACE/nmdbx/runtimes/win-x64/native/mdbx.dll"
 
           echo "Built artifacts installed to: $ARTIFACT_ROOT"
 
       - name: Show built files
         shell: bash
         run: |
-          ls -la nmdbx/mdbx.dll
+          ls -la nmdbx/runtimes/win-x64/native/mdbx.dll
 
       - name: Commit and push built binaries
         if: always()
@@ -63,7 +63,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add nmdbx/mdbx.dll || true
+          git add nmdbx/runtimes/win-x64/native/mdbx.dll || true
           if git diff --cached --quiet; then
             echo "No artifact changes to commit"
             exit 0

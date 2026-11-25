@@ -10,12 +10,13 @@ public unsafe struct MDBX_envinfo
 {
     mi_geo_struct mi_geo;
 
-    ulong mi_mapsize;                  /**< Size of the data memory map */
+    ulong mi_mapsize;                  /**< Size of the database memory map */
+    ulong mi_dxb_fsize;                /**< Current database file size */
+    ulong mi_dxb_fallocated;           /**< Space allocated for the database file in a filesystem */
     ulong mi_last_pgno;                /**< Number of the last used page */
     ulong mi_recent_txnid;             /**< ID of the last committed transaction */
     ulong mi_latter_reader_txnid;      /**< ID of the last reader transaction */
-    ulong mi_self_latter_reader_txnid; /**< ID of the last reader transaction
-                                       of caller process */
+    ulong mi_self_latter_reader_txnid; /**< ID of the last reader transaction of this/current process */
     fixed ulong mi_meta_txnid[3];
     fixed ulong mi_meta_sign[3];
 
@@ -23,6 +24,8 @@ public unsafe struct MDBX_envinfo
     uint mi_numreaders;   /**< Max reader slots used in the environment */
     uint mi_dxb_pagesize; /**< Database pagesize */
     uint mi_sys_pagesize; /**< System pagesize */
+    uint mi_sys_upcblk;   /**< System "Unified Page Cache" block size */
+    uint mi_sys_ioblk;    /**< Filesystem I/O block size */
 
     /** \brief A mostly unique ID that is regenerated on each boot.
 
@@ -67,7 +70,7 @@ public unsafe struct MDBX_envinfo
         var sb = new StringBuilder();
         sb.AppendLine("MDBX_envinfo {");
         sb.AppendLine($"  mi_geo: lower={mi_geo.lower}, upper={mi_geo.upper}, current={mi_geo.current}, shrink={mi_geo.shrink}, grow={mi_geo.grow}");
-        sb.AppendLine($"  mi_mapsize={mi_mapsize}, mi_last_pgno={mi_last_pgno}");
+        sb.AppendLine($"  mi_mapsize={mi_mapsize}, mi_dxb_fsize={mi_dxb_fsize}, mi_dxb_fallocated={mi_dxb_fallocated}, mi_last_pgno={mi_last_pgno}");
         sb.AppendLine($"  mi_recent_txnid={mi_recent_txnid}, mi_latter_reader_txnid={mi_latter_reader_txnid}, mi_self_latter_reader_txnid={mi_self_latter_reader_txnid}");
 
         sb.Append("  mi_meta_txnid=[");
@@ -94,7 +97,7 @@ public unsafe struct MDBX_envinfo
         sb.AppendLine("]");
 
         sb.AppendLine($"  mi_maxreaders={mi_maxreaders}, mi_numreaders={mi_numreaders}");
-        sb.AppendLine($"  mi_dxb_pagesize={mi_dxb_pagesize}, mi_sys_pagesize={mi_sys_pagesize}");
+        sb.AppendLine($"  mi_dxb_pagesize={mi_dxb_pagesize}, mi_sys_pagesize={mi_sys_pagesize}, mi_sys_upcblk={mi_sys_upcblk}, mi_sys_ioblk={mi_sys_ioblk}");
 
         sb.AppendLine($"  mi_bootid.current={mi_bootid.current}");
         sb.Append("  mi_bootid.meta=[");

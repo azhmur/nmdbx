@@ -26,6 +26,9 @@ public enum MDBX_txn_flags : uint
     /** Do not block when starting a write transaction. */
     MDBX_TXN_TRY = 0x10000000,
 
+    /** Do not weakening durability for a transaction but using mode of the environment. */
+    MDBX_TXN_NOWEAKING = 0,
+
     /** Exactly the same as \ref MDBX_NOMETASYNC,
      * but for this transaction only. */
     MDBX_TXN_NOMETASYNC = MDBX_env_flags.MDBX_NOMETASYNC,

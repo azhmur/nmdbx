@@ -85,7 +85,7 @@ public enum MDBX_env_flags : uint
     /** Using database/environment which already opened by another process(es).
      *
      * The `MDBX_ACCEDE` flag is useful to avoid \ref MDBX_INCOMPATIBLE error
-     * while opening the database/environment which is already used by another
+     * while opening a database/environment which is already used by another
      * process(es) with unknown mode/flags. In such cases, if there is a
      * difference in the specified flags (\ref MDBX_NOMETASYNC,
      * \ref MDBX_SAFE_NOSYNC, \ref MDBX_UTTERLY_NOSYNC, \ref MDBX_LIFORECLAIM
@@ -128,75 +128,54 @@ public enum MDBX_env_flags : uint
      */
     MDBX_WRITEMAP = 0x80000,
 
-    /** Отвязывает транзакции от потоков/threads насколько это возможно.
+    /** Unlinks transactions from threads as much as possible.
      *
-     * Опция предназначена для приложений, которые мультиплексируют множество
-     * пользовательских легковесных потоков выполнения по отдельным потокам
-     * операционной системы, например как это происходит в средах выполнения
-     * GoLang и Rust. Таким приложениям также рекомендуется сериализовать
-     * транзакции записи в одном потоке операционной системы, поскольку блокировка
-     * записи MDBX использует базовые системные примитивы синхронизации и ничего
-     * не знает о пользовательских потоках и/или легковесных потоков среды
-     * выполнения. Как минимум, обязательно требуется обеспечить завершение каждой
-     * пишущей транзакции строго в том же потоке операционной системы где она была
-     * запущена.
+     * This option is intended for applications that multiplex multiple user-defined lightweight execution threads across
+     * separate operating system threads, such as in the GoLang and Rust runtimes. It is also recommended for such
+     * applications to serialize write transactions in a single operating system thread, since MDBX write locking uses
+     * basic synchronization system primitives and knows nothing about user threads and/or lightweight runtime threads.
+     * Anyway, at a minimum, it is absolutely necessary to ensure that each writing transaction is finished strictly in
+     * the same thread of the operating system where it was started.
      *
-     * \note Начиная с версии v0.13 опция `MDBX_NOSTICKYTHREADS` полностью
-     * заменяет опцию \ref MDBX_NOTLS.
+     * \note Starting from version 0.13, the \ref MDBX_NOSTICKYTHREADS option completely replaces the `MDBX_NOTLS` option.
      *
-     * При использовании `MDBX_NOSTICKYTHREADS` транзакции становятся не
-     * ассоциированными с создавшими их потоками выполнения. Поэтому в функциях
-     * API не выполняется проверка соответствия транзакции и текущего потока
-     * выполнения. Большинство функций работающих с транзакциями и курсорами
-     * становится возможным вызывать из любых потоков выполнения. Однако, также
-     * становится невозможно обнаружить ошибки одновременного использования
-     * транзакций и/или курсоров в разных потоках.
+     * When using `MDBX_NOSTICKYTHREADS`, transactions become unrelated to system threads that created ones. Therefore,
+     * the API functions do not check the correspondence between the transaction and the current execution thread. Most
+     * functions that work with transactions and cursors can be called from any execution thread. However, it also becomes
+     * impossible to detect mistakes when transactions and/or cursors are used simultaneously in different threads.
      *
-     * Использование `MDBX_NOSTICKYTHREADS` также сужает возможности по изменению
-     * размера БД, так как теряется возможность отслеживать работающие с БД потоки
-     * выполнения и приостанавливать их на время снятия отображения БД в ОЗУ. В
-     * частности, по этой причине на Windows уменьшение файла БД не возможно до
-     * закрытия БД последним работающим с ней процессом или до последующего
-     * открытия БД в режиме чтения-записи.
+     * Using `MDBX_NOSTICKYTHREADS` also narrows down the possibilities for resizing the database, as it loses the ability
+     * to track execution threads working with the database and suspend ones while the database is unmapped in RAM. Thus
+     * unmapping  and remapping of a database file becomes impossible while at least one transaction in still present. In
+     * particular, for this reason, on Windows, reducing the database file is not possible until the database is closed by
+     * the last process working with it or until the database is subsequently opened in read-write mode.
      *
-     * \warning Вне зависимости от \ref MDBX_NOSTICKYTHREADS и \ref MDBX_NOTLS не
-     * допускается одновременно использование объектов API из разных потоков
-     * выполнения! Обеспечение всех мер для исключения одновременного
-     * использования объектов API из разных потоков выполнения целиком ложится на
-     * вас!
+     * \warning Regardless of \ref MDBX_NOSTICKYTHREADS, it is not allowed to use API objects from
+     * different execution threads at the same time! It is entirely your responsibility to ensure that API objects are not
+     * used simultaneously from different execution threads!
      *
-     * \warning Транзакции записи могут быть завершены только в том же потоке
-     * выполнения где они были запущены. Это ограничение следует из требований
-     * большинства операционных систем о том, что захваченный примитив
-     * синхронизации (мьютекс, семафор, критическая секция) должен освобождаться
-     * только захватившим его потоком выполнения.
+     * \warning Write transactions can only be finished in the same system execution thread where ones were started. This
+     * restriction follows from the requirements of most operating systems that the acquired synchronization primitive
+     * (mutex, semaphore, critical section) should be released only by the same system execution thread which acquires it.
      *
-     * \warning Создание курсора в контексте транзакции, привязка курсора к
-     * транзакции, отвязка курсора от транзакции и закрытие привязанного к
-     * транзакции курсора, являются операциями использующими как сам курсор так и
-     * соответствующую транзакцию. Аналогично, завершение или прерывание
-     * транзакции является операцией использующей как саму транзакцию, так и все
-     * привязанные к ней курсоры. Во избежание повреждения внутренних структур
-     * данных, непредсказуемого поведения, разрушение БД и потери данных следует
-     * не допускать возможности одновременного использования каких-либо курсора
-     * или транзакций из разных потоков выполнения.
+     * \warning Creating a cursor in the context of a transaction, binding a cursor to a transaction, unlinking a cursor
+     * from a transaction, and closing a cursor bound to a transaction are operations that use both a cursor itself and a
+     * corresponding transaction. Similarly, completing or aborting a transaction is an operation that uses both a
+     * transaction itself and all a cursors associated with it. In order to avoid damage to internal data structures,
+     * unpredictable behavior, database destruction and data loss, it is necessary to avoid the possibility of
+     * simultaneous use of any cursor or transactions from different execution threads.
      *
-     * Читающие транзакции при использовании `MDBX_NOSTICKYTHREADS` перестают
-     * использовать TLS (Thread Local Storage), а слоты блокировок MVCC-снимков в
-     * таблице читателей привязываются только к транзакциям. Завершение каких-либо
-     * потоков не приводит к снятию блокировок MVCC-снимков до явного завершения
-     * транзакций, либо до завершения соответствующего процесса в целом.
+     * When using `MDBX_NOSTICKYTHREADS`, reading transactions do not use TLS (Thread Local Storage), and the
+     * MVCC-snapshot lock slots in a readers table are becomes linked only to transactions. The completion of any threads
+     * does not lead to the release of MVCC snapshot locks until the transactions are explicitly completed, or until the
+     * corresponding process as a whole is completed. For writing transactions, there is no checking of the correspondence
+     * between the current execution thread and the thread that created the transaction. However, the commit or
+     * interruption of writing transactions must be performed strictly in the thread that started the transaction, since
+     * these operations are associated with the acquire and release of synchronization primitives (mutexes, semaphores,
+     * critical sections), for which most operating systems require the release only by the thread that acquired the
+     * resource.
      *
-     * Для пишущих транзакций не выполняется проверка соответствия текущего потока
-     * выполнения и потока создавшего транзакцию. Однако, фиксация или прерывание
-     * пишущих транзакций должны выполняться строго в потоке запустившим
-     * транзакцию, так как эти операции связаны с захватом и освобождением
-     * примитивов синхронизации (мьютексов, критических секций), для которых
-     * большинство операционных систем требует освобождение только потоком
-     * захватившим ресурс.
-     *
-     * Этот флаг вступает в силу при открытии среды и не может быть изменен после.
-     */
+     * This flag takes effect when the environment is opened and cannot be changed after. */
     MDBX_NOSTICKYTHREADS = 0x200000,
 
     /** \deprecated Please use \ref MDBX_NOSTICKYTHREADS instead. */
@@ -300,6 +279,16 @@ public enum MDBX_env_flags : uint
      * but \ref MDBX_UTTERLY_NOSYNC is exactly match LMDB_NOSYNC. See details
      * below.
      *
+     * TWO CLASSES OF FAILURES:
+     *  - Application failure, only the process crashes. Database integrity is not affected in such cases.
+     *    When only the process crashes, data not yet written to storage remains in the OS kernel page cache.
+     *    Therefore database integrity is not affected regardless of the operating mode: the data remains
+     *    available to the kernel and survives the process crash.
+     *  - System-wide failure: OS kernel panic, power outage, etc.
+     *    In a system-wide failure or power loss the kernel page cache is lost together with all data not yet written to
+     *    storage. Therefore the database may be corrupted or lose the last transactions if an operating mode that does
+     *    not provide full durability (for example, async-write) is chosen.
+     *
      * THE SCENE:
      * - The DAT-file contains several MVCC-snapshots of B-tree at same time,
      *   each of those B-tree has its own root page.
@@ -318,13 +307,13 @@ public enum MDBX_env_flags : uint
      *   underlying hardware (e.g. disk) work correctly.
      *
      * TRADE-OFF:
-     * By skipping some stages described above, you can significantly benefit in
-     * speed, while partially or completely losing in the guarantee of data
-     * durability and/or consistency in the event of system or power failure.
-     * Moreover, if for any reason disk write order is not preserved, then at
-     * moment of a system crash, a meta-page with a pointer to the new B-tree may
-     * be written to disk, while the itself B-tree not yet. In that case, the
-     * database will be corrupted!
+     *  - By skipping some stages described above, you can significantly benefit in
+     *    speed, while partially or completely losing in the guarantee of data
+     *    durability and/or consistency in the event of system/kernel or power failure.
+     *  - Besides, if for any reason disk write order is not preserved, then at
+     *    moment of a system crash, a meta-page with a pointer to the new B-tree may
+     *    be written to disk, while the itself B-tree not yet. In that case, the
+     *    database will be corrupted!
      *
      * \see MDBX_SYNC_DURABLE \see MDBX_NOMETASYNC \see MDBX_SAFE_NOSYNC
      * \see MDBX_UTTERLY_NOSYNC
@@ -391,7 +380,7 @@ public enum MDBX_env_flags : uint
      *    a steady commit-point to resume reuse pages, each time there is
      *    insufficient space and before increasing the size of the file on disk.
      *
-     * In other words, with `MDBX_SAFE_NOSYNC` flag MDBX insures you from the
+     * In other words, with `MDBX_SAFE_NOSYNC` flag MDBX ensures you from the
      * whole database corruption, at the cost increasing database size and/or
      * number of disk IOPs. So, `MDBX_SAFE_NOSYNC` flag could be used with
      * \ref mdbx_env_sync() as alternatively for batch committing or nested
