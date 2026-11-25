@@ -4,7 +4,7 @@ namespace libmdbx;
 
 internal static class Exceptions
 {
-    private static Lock strErrorLock = new();
+    private static readonly Lock strErrorLock = new();
 
     public static void ThrowOnError(MDBX_error error)
     {

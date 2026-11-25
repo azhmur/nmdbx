@@ -16,14 +16,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build pkg-config autoconf automake libtool cmake python3-pip git
-          python3 -m pip install --upgrade pip
-          python3 -m pip install meson
-
       - name: Build libmdbx (if present)
+        shell: bash
         env:
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
@@ -31,28 +25,25 @@ jobs:
           ARTIFACT_ROOT="$GITHUB_WORKSPACE/artifacts/libmdbx/linux/$(uname -m)"
           mkdir -p "$ARTIFACT_ROOT"
 
-          if [ ! -d "$GITHUB_WORKSPACE/libmdbx" ]; then
-            echo "libmdbx submodule not found at $GITHUB_WORKSPACE/libmdbx"
-            exit 1
-          fi
-
           cd "$GITHUB_WORKSPACE/libmdbx"
 
-            mkdir -p build
-            cd build
-            cmake -DCMAKE_INSTALL_PREFIX=/usr -DMDBX_BUILD_TOOLS=OFF .. 
-            make -j"$(nproc)"
-            make install DESTDIR="$ARTIFACT_ROOT"
+          mkdir -p build
+          cd build
+          cmake -DCMAKE_INSTALL_PREFIX=/usr -DMDBX_BUILD_TOOLS=OFF -DCMAKE_BUILD_TYPE=Release ..
+          cmake --build . --config Release -j "$(nproc)"
+          cmake --install . --prefix "$ARTIFACT_ROOT"/usr
 
           echo "Built artifacts installed to: $ARTIFACT_ROOT"
 
       - name: Show built files
+        shell: bash
         run: |
           ls -la artifacts || true
           ls -la artifacts/libmdbx || true
 
       - name: Commit and push built binaries
         if: always()
+        shell: bash
         env:
           GITHUB_WORKSPACE: ${{ github.workspace }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -61,13 +52,13 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add artifacts/libmdbx/**.so || true
-          # If there are no changes, exit without error
+          git add artifacts/libmdbx || true
           if git diff --cached --quiet; then
             echo "No artifact changes to commit"
             exit 0
           fi
           git commit -m "CI: build libmdbx binaries for linux"
-          # Push back to the same branch that triggered the workflow
           REF="${GITHUB_REF#refs/heads/}"
+          # The Windows workflow may have pushed meanwhile
+          git pull --rebase origin "$REF"
           git push origin "HEAD:refs/heads/$REF"

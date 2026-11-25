@@ -78,8 +78,7 @@ public enum MDBX_error : int
      *  - The table was dropped and recreated with different flags. */
     MDBX_INCOMPATIBLE = -30784,
 
-    /** Invalid reuse of reader locktable slot,
-     * e.g. read-transaction already run for current thread */
+    /** Reader locktable slot was unexpectly reused or cleared by an enemy thread */
     MDBX_BAD_RSLOT = -30783,
 
     /** Transaction is not valid for requested operation,
@@ -134,14 +133,13 @@ public enum MDBX_error : int
     /** Overlapping read and write transactions for the current thread */
     MDBX_TXN_OVERLAPPING = -30415,
 
-    /** Внутренняя ошибка возвращаемая в случае нехватки запаса свободных страниц
-     * при обновлении GC. Используется как вспомогательное средство для отладки.
-     * \note С точки зрения пользователя семантически
-     *       равнозначна \ref MDBX_PROBLEM. */
+    /** An internal error returned if there is a shortage of available pages when updating the GC.
+     *  It is used as an auxiliary tool for debugging.
+     * \note From the user's point of view, it is semantically equivalent to \ref MDBX_PROBLEM. */
     MDBX_BACKLOG_DEPLETED = -30414,
 
     /** Alternative/Duplicate LCK-file is exists and should be removed manually */
-    MDBX_DUPLICATED_CLK = -30413,
+    MDBX_DUPLICATED_LCK = -30413,
 
     /** Some cursors and/or other resources should be closed before table or
      *  corresponding DBI-handle could be (re)used and/or closed. */
@@ -154,6 +152,10 @@ public enum MDBX_error : int
     /** MVCC snapshot used by parked transaction was bygone. */
     MDBX_MVCC_RETARDED = -30410,
 
+    /** An operation cannot continue because a lagging reader is interfering
+     *  with the reclaiming of GC and old MVCC-snapshots. */
+    MDBX_LAGGARD_READER = -30409,
+
     /* The last of MDBX-added error codes */
-    MDBX_LAST_ADDED_ERRCODE = MDBX_MVCC_RETARDED,
+    MDBX_LAST_ADDED_ERRCODE = MDBX_LAGGARD_READER,
 }
