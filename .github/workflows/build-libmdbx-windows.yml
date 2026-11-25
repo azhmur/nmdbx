@@ -16,30 +16,34 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
-      - name: Build libmdbx (if present)
+      - name: Build libmdbx
         shell: bash
         env:
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          ARTIFACT_ROOT="$GITHUB_WORKSPACE/artifacts/libmdbx/windows/$(uname -m)"
+          # Staging area outside the repo: only mdbx.dll gets copied into the tree
+          ARTIFACT_ROOT="$RUNNER_TEMP/libmdbx-install"
           mkdir -p "$ARTIFACT_ROOT"
 
           cd "$GITHUB_WORKSPACE/libmdbx"
 
           mkdir -p build
           cd build
-          cmake -DCMAKE_INSTALL_PREFIX=/usr -DMDBX_BUILD_TOOLS=OFF ..
-          cmake --build . --config Release -- -m:"$(nproc)"
-          cmake --install . --prefix "$ARTIFACT_ROOT"/usr
+          cmake -DMDBX_BUILD_TOOLS=OFF ..
+          cmake --build . --config Release -j "$(nproc)"
+          cmake --install . --config Release --prefix "$ARTIFACT_ROOT"
+
+          # Copy the shared library to where the nmdbx project packs it from
+          DLL="$(find "$ARTIFACT_ROOT" -name 'mdbx.dll' | head -n1)"
+          cp "$DLL" "$GITHUB_WORKSPACE/nmdbx/mdbx.dll"
 
           echo "Built artifacts installed to: $ARTIFACT_ROOT"
 
       - name: Show built files
         shell: bash
         run: |
-          ls -la artifacts || true
-          ls -la artifacts/libmdbx || true
+          ls -la nmdbx/mdbx.dll
 
       - name: Commit and push built binaries
         if: always()
@@ -52,11 +56,13 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add artifacts/libmdbx || true
+          git add nmdbx/mdbx.dll || true
           if git diff --cached --quiet; then
             echo "No artifact changes to commit"
             exit 0
           fi
           git commit -m "CI: build libmdbx binaries for windows"
           REF="${GITHUB_REF#refs/heads/}"
+          # The Linux workflow may have pushed meanwhile
+          git pull --rebase origin "$REF"
           git push origin "HEAD:refs/heads/$REF"

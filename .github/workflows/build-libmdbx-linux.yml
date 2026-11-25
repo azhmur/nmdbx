@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-libmdbx:
+  build-libmdbx-linux:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository (with submodules)
