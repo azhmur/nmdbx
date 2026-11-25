@@ -35,7 +35,14 @@ jobs:
           cmake --install . --config Release --prefix "$ARTIFACT_ROOT"
 
           # Copy the shared library to where the nmdbx project packs it from
-          DLL="$(find "$ARTIFACT_ROOT" -name 'mdbx.dll' | head -n1)"
+          # (cmake --install only installs the import library, the DLL stays in the build tree)
+          DLL="$(find . "$ARTIFACT_ROOT" -name 'mdbx.dll' | head -n1)"
+          if [ -z "$DLL" ]; then
+            echo "mdbx.dll not found; DLL-like files:"
+            find . "$ARTIFACT_ROOT" -iname '*.dll'
+            exit 1
+          fi
+          echo "Using $DLL"
           cp "$DLL" "$GITHUB_WORKSPACE/nmdbx/mdbx.dll"
 
           echo "Built artifacts installed to: $ARTIFACT_ROOT"
