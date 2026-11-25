@@ -9,5 +9,6 @@
 
   <ItemGroup>
     <Content CopyToOutputDirectory="PreserveNewest" Include="mdbx.dll" Link="mdbx.dll" Pack="true" PackagePath="runtimes/windows-x64/native/mdbx.dll" />
- </ItemGroup>
+    <Content CopyToOutputDirectory="PreserveNewest" Include="libmdbx.so" Link="libmdbx.so" Pack="true" PackagePath="runtimes/linux-x64/native/libmdbx.so" />
+  </ItemGroup>
 </Project>

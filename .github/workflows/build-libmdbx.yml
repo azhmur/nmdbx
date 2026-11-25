@@ -22,7 +22,8 @@ jobs:
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          ARTIFACT_ROOT="$GITHUB_WORKSPACE/artifacts/libmdbx/linux/$(uname -m)"
+          # Staging area outside the repo: only libmdbx.so gets copied into the tree
+          ARTIFACT_ROOT="$RUNNER_TEMP/libmdbx-install"
           mkdir -p "$ARTIFACT_ROOT"
 
           cd "$GITHUB_WORKSPACE/libmdbx"
@@ -33,13 +34,16 @@ jobs:
           cmake --build . --config Release -j "$(nproc)"
           cmake --install . --prefix "$ARTIFACT_ROOT"/usr
 
+          # Copy the (dereferenced) shared library to where the nmdbx project packs it from
+          SO="$(find "$ARTIFACT_ROOT" -name 'libmdbx.so' | head -n1)"
+          cp -L "$SO" "$GITHUB_WORKSPACE/nmdbx/libmdbx.so"
+
           echo "Built artifacts installed to: $ARTIFACT_ROOT"
 
       - name: Show built files
         shell: bash
         run: |
-          ls -la artifacts || true
-          ls -la artifacts/libmdbx || true
+          ls -la nmdbx/libmdbx.so
 
       - name: Commit and push built binaries
         if: always()
@@ -52,7 +56,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add artifacts/libmdbx || true
+          git add nmdbx/libmdbx.so || true
           if git diff --cached --quiet; then
             echo "No artifact changes to commit"
             exit 0
