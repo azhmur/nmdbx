@@ -67,6 +67,12 @@ public sealed class Txn : IDisposable
 
     public TxnSafeHandle Handle => this.handle;
 
+    /// <summary>
+    /// The transaction's ID. For a read-only transaction, this corresponds to the snapshot being read,
+    /// so concurrent readers will frequently have the same ID.
+    /// </summary>
+    public ulong Id => Native.mdbx_txn_id(this.handle);
+
     public Cursor OpenCursor(uint dbi) => new(this, dbi);
 
     public uint OpenDbi(string name, MDBX_db_flags flags)
@@ -131,6 +137,18 @@ public sealed class Txn : IDisposable
     public void Dispose()
     {
         this.handle.Dispose();
+    }
+
+    /// <summary>Returns information about the transaction.</summary>
+    /// <param name="scanReadersTable">
+    /// Whether to scan the read lock table to provide complete information. Such scan is relatively expensive.
+    /// See the description of <see cref="MDBX_txn_info"/> fields.
+    /// </param>
+    public MDBX_txn_info GetInfo(bool scanReadersTable = false)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_txn_info(this.handle, out var info, scanReadersTable));
+
+        return info;
     }
 
     public MDBX_stat GetStats()

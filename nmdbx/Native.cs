@@ -7,7 +7,6 @@ namespace libmdbx;
 public static partial class Native
 {
     [LibraryImport("mdbx")]
-    [SuppressGCTransition]
     public static partial MDBX_error mdbx_env_create(out EnvSafeHandle env);
 
     [LibraryImport("mdbx")]
@@ -26,7 +25,6 @@ public static partial class Native
     public static partial MDBX_error mdbx_env_deleteW([MarshalAs(UnmanagedType.LPWStr)] string pathname, MDBX_env_delete_mode mode);
 
     [LibraryImport("mdbx")]
-    [SuppressGCTransition]
     public static partial nint mdbx_strerror(MDBX_error errnum);
 
     [LibraryImport("mdbx")]
@@ -40,6 +38,13 @@ public static partial class Native
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_txn_clone(TxnSafeHandle origin, ref TxnSafeHandle in_out_clone, nint context);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_txn_info(TxnSafeHandle txn, out MDBX_txn_info info, [MarshalAs(UnmanagedType.U1)] bool scan_rlt);
+
+    [LibraryImport("mdbx")]
+    [SuppressGCTransition]
+    public static partial ulong mdbx_txn_id(TxnSafeHandle txn);
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_txn_commit_ex(TxnSafeHandle txn, nint latency);
@@ -78,9 +83,11 @@ public static partial class Native
     public static partial MDBX_error mdbx_cursor_count(CursorSafeHandle cursor, out nuint count);
 
     [LibraryImport("mdbx")]
+    [SuppressGCTransition]
     public static partial nint mdbx_limits_pgsize_min();
 
     [LibraryImport("mdbx")]
+    [SuppressGCTransition]
     public static partial nint mdbx_limits_pgsize_max();
 
     [LibraryImport("mdbx")]
