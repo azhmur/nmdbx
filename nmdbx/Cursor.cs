@@ -85,6 +85,22 @@ public sealed class Cursor : IDisposable
         }
     }
 
+    // Overloads for integer keys of tables with MDBX_INTEGERKEY, which are stored in the native byte order.
+
+    public bool TryGet(MDBX_cursor_op op, uint searchKey, ReadOnlySpan<byte> searchValue,
+        out uint key, out ReadOnlySpan<byte> value, out bool exact)
+        => this.TryFindInteger(op, searchKey, searchValue, out key, out value, out exact);
+
+    public bool TryGet(MDBX_cursor_op op, ulong searchKey, ReadOnlySpan<byte> searchValue,
+        out ulong key, out ReadOnlySpan<byte> value, out bool exact)
+        => this.TryFindInteger(op, searchKey, searchValue, out key, out value, out exact);
+
+    public void Put(uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(IntegerKey.AsBytes(in key), value, flags);
+
+    public void Put(ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(IntegerKey.AsBytes(in key), value, flags);
+
     public void Delete(MDBX_put_flags flags = MDBX_put_flags.MDBX_CURRENT)
     {
         Exceptions.ThrowOnError(Native.mdbx_cursor_del(this.handle, flags));
@@ -100,6 +116,29 @@ public sealed class Cursor : IDisposable
     public void Dispose()
     {
         this.handle.Dispose();
+    }
+
+    private unsafe bool TryFindInteger<T>(MDBX_cursor_op op, T searchKey, ReadOnlySpan<byte> searchValue,
+        out T key, out ReadOnlySpan<byte> value, out bool exact)
+        where T : unmanaged
+    {
+        fixed (byte* valPtr = searchValue)
+        {
+            var keyVal = new MDBX_val((byte*)&searchKey, (nuint)sizeof(T));
+            var valueVal = new MDBX_val(valPtr, searchValue);
+
+            if (!this.Get(ref keyVal, ref valueVal, op, out exact))
+            {
+                key = default;
+                value = default;
+                return false;
+            }
+
+            // The key may still point to searchKey, which is alive until the return.
+            key = IntegerKey.Read<T>(keyVal.AsSpan());
+            value = valueVal.iov_base == (nint)valPtr ? searchValue[..(int)valueVal.iov_len] : valueVal.AsSpan();
+            return true;
+        }
     }
 
     private bool Get(ref MDBX_val key, ref MDBX_val value, MDBX_cursor_op op, out bool exact)

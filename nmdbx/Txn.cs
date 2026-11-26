@@ -82,7 +82,7 @@ public sealed class Txn : IDisposable
         return dbi;
     }
 
-    public unsafe ReadOnlySpan<byte> Get(uint dbi, ReadOnlySpan<byte> key)
+    public unsafe ReadOnlySpan<byte> Get(uint dbi, scoped ReadOnlySpan<byte> key)
     {
         fixed (byte *keyPtr = key)
         {
@@ -94,7 +94,7 @@ public sealed class Txn : IDisposable
         }
     }
 
-    public unsafe bool TryGet(uint dbi, ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
+    public unsafe bool TryGet(uint dbi, scoped ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
     {
         fixed (byte* keyPtr = key)
         {
@@ -126,6 +126,24 @@ public sealed class Txn : IDisposable
             Exceptions.ThrowOnError(Native.mdbx_put(this.handle, dbi, in keySpan, in valSpan, flags));
         }
     }
+
+    // Overloads for integer keys of tables with MDBX_INTEGERKEY, which are stored in the native byte order.
+
+    public ReadOnlySpan<byte> Get(uint dbi, uint key) => this.Get(dbi, IntegerKey.AsBytes(in key));
+
+    public ReadOnlySpan<byte> Get(uint dbi, ulong key) => this.Get(dbi, IntegerKey.AsBytes(in key));
+
+    public bool TryGet(uint dbi, uint key, out ReadOnlySpan<byte> value)
+        => this.TryGet(dbi, IntegerKey.AsBytes(in key), out value);
+
+    public bool TryGet(uint dbi, ulong key, out ReadOnlySpan<byte> value)
+        => this.TryGet(dbi, IntegerKey.AsBytes(in key), out value);
+
+    public void Put(uint dbi, uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(dbi, IntegerKey.AsBytes(in key), value, flags);
+
+    public void Put(uint dbi, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(dbi, IntegerKey.AsBytes(in key), value, flags);
 
     public void Commit()
     {
