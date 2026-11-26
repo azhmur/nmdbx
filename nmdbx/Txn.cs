@@ -129,9 +129,25 @@ public sealed class Txn : IDisposable
 
     public void Commit()
     {
-        Exceptions.ThrowOnError(Native.mdbx_txn_commit_ex(this.handle, 0));
+        this.CompleteCommit(Native.mdbx_txn_commit_ex(this.handle, 0));
+    }
 
-        this.handle.SetHandleAsInvalid();
+    /// <summary>Commits the transaction, collecting latencies of the commit stages.</summary>
+    public void Commit(out MDBX_commit_latency latency)
+    {
+        this.CompleteCommit(Native.mdbx_txn_commit_ex(this.handle, out latency));
+    }
+
+    private void CompleteCommit(MDBX_error result)
+    {
+        // Even a failed commit terminates the transaction and frees its handle, so it must not be aborted afterwards.
+        // The exception is a call from a wrong thread, which leaves the transaction alive.
+        if (result != MDBX_error.MDBX_THREAD_MISMATCH)
+        {
+            this.handle.SetHandleAsInvalid();
+        }
+
+        Exceptions.ThrowOnError(result);
     }
 
     public void Dispose()

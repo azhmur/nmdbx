@@ -50,6 +50,9 @@ public static partial class Native
     public static partial MDBX_error mdbx_txn_commit_ex(TxnSafeHandle txn, nint latency);
 
     [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_txn_commit_ex(TxnSafeHandle txn, out MDBX_commit_latency latency);
+
+    [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_txn_abort(nint txn);
 
     [LibraryImport("mdbx")]
