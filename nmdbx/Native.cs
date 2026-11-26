@@ -68,5 +68,38 @@ public static partial class Native
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_enumerate_tables(TxnSafeHandle txn, MDBX_table_enum_func func, nint ctx);
 
+    /** The "don't change `logger`" value for mdbx_setup_debug() and mdbx_setup_debug_nofmt() */
+    public const nint MDBX_LOGGER_DONTCHANGE = -1;
+
+    /** \brief Setups global log-level, debug options and logger for format string and `va_list`.
+     *
+     * The delegate must be kept alive while the logger is installed.
+     * The `args` is a native `va_list`, which can't be consumed portably from .NET,
+     * so prefer mdbx_setup_debug_nofmt() to receive messages.
+     *
+     * \returns A non-negative value on success, in which the previous value `debug_flags` is in 0-15 bits,
+     *          and `log_level` is in 16-31 bits.
+     *          Otherwise, a negative value will be returned, indicating that some parameters are invalid. */
+    [LibraryImport("mdbx")]
+    public static partial int mdbx_setup_debug(MDBX_log_level log_level, MDBX_debug_flags debug_flags, MDBX_debug_func? logger);
+
+    /** Overload to pass \ref MDBX_LOGGER_DONTCHANGE as `logger`. */
+    [LibraryImport("mdbx")]
+    public static partial int mdbx_setup_debug(MDBX_log_level log_level, MDBX_debug_flags debug_flags, nint logger);
+
+    /** \brief Setups global log-level, debug options, buffer and logger for plain preformatted messages.
+     *
+     * The delegate must be kept alive, and `logger_buffer` must stay allocated at a fixed address,
+     * while the logger is installed.
+     *
+     * \returns The same as mdbx_setup_debug(). */
+    [LibraryImport("mdbx")]
+    public static partial int mdbx_setup_debug_nofmt(MDBX_log_level log_level, MDBX_debug_flags debug_flags,
+        MDBX_debug_func_nofmt? logger, nint logger_buffer, nuint logger_buffer_size);
+
+    public delegate void MDBX_debug_func(MDBX_log_level log_level, nint function, int line, nint fmt, nint args);
+
+    public delegate void MDBX_debug_func_nofmt(MDBX_log_level log_level, nint function, int line, nint msg, uint length);
+
     public delegate int MDBX_table_enum_func(nint ctx, nint txn, in MDBX_val name, MDBX_db_flags flags, in MDBX_stat stat, uint dbi);
 }

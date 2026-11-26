@@ -190,11 +190,18 @@ public unsafe struct MDBX_envinfo
         public ulong fsync;    /**< Number of explicit fsync-to-disk operations (not a pages) */
     }
 
+    // Can't be replaced with the built-in System.UInt128: LibraryImport refuses to marshal it
+    // in `out MDBX_envinfo` (SYSLIB1051) unless runtime marshalling is disabled, which in turn breaks
+    // delegates with `in` parameters (MDBX_table_enum_func). UInt128 is also 16-byte aligned,
+    // while the native fields are pairs of uint64_t.
     [StructLayout(LayoutKind.Sequential)]
     public struct uint128
     {
         public ulong x;
         public ulong y;
+
+        // x is the lower half, as in the little-endian in-memory layout of a 128-bit value.
+        public static implicit operator UInt128(uint128 value) => new(upper: value.y, lower: value.x);
 
         public override string ToString() => $"0x{x:X16}{y:X16}";
     }

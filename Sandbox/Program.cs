@@ -1,9 +1,10 @@
 ﻿using libmdbx;
 using System.Diagnostics;
 using System.Text;
-using System.Xml.Linq;
 
 uint dbi = 0;
+
+Native.mdbx_setup_debug(MDBX_log_level.MDBX_LOG_WARN, MDBX_debug_flags.MDBX_DBG_DONTCHANGE, Native.MDBX_LOGGER_DONTCHANGE);
 
 /*try 
 { 
