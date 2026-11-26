@@ -19,6 +19,10 @@ public sealed class Txn : IDisposable
         Exceptions.ThrowOnError(Native.mdbx_txn_begin_ex(env, parent ?? TxnSafeHandle.Zero, flags, out this.handle, context));
     }
 
+    public TxnSafeHandle Handle => this.handle;
+
+    public Cursor OpenCursor(uint dbi) => new(this, dbi);
+
     public uint OpenDbi(string name, MDBX_db_flags flags)
     {
         Exceptions.ThrowOnError(Native.mdbx_dbi_open(this.handle, name, flags, out var dbi));

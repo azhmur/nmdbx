@@ -54,6 +54,27 @@ public static partial class Native
     public static partial MDBX_error mdbx_put(TxnSafeHandle txn, uint dbi, in MDBX_val key, in MDBX_val data, MDBX_put_flags flags);
 
     [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_open(TxnSafeHandle txn, uint dbi, out CursorSafeHandle cursor);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_close2(nint cursor);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_renew(TxnSafeHandle txn, CursorSafeHandle cursor);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_get(CursorSafeHandle cursor, ref MDBX_val key, ref MDBX_val data, MDBX_cursor_op op);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_put(CursorSafeHandle cursor, in MDBX_val key, ref MDBX_val data, MDBX_put_flags flags);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_del(CursorSafeHandle cursor, MDBX_put_flags flags);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_count(CursorSafeHandle cursor, out nuint count);
+
+    [LibraryImport("mdbx")]
     public static partial nint mdbx_limits_pgsize_min();
 
     [LibraryImport("mdbx")]
