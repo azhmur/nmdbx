@@ -3,6 +3,9 @@ name: Build libmdbx (Linux)
 on:
   push:
     branches: [ master ]
+    paths:
+      - 'libmdbx'
+      - '.github/workflows/build-libmdbx-linux.yml'
   workflow_dispatch:
 
 jobs:
