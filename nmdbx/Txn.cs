@@ -6,6 +6,7 @@ public sealed class Txn : IDisposable
 {
     private readonly EnvSafeHandle envHandle;
     private readonly TxnSafeHandle handle;
+    private readonly bool isReadOnly;
 
     public Txn(Env env, MDBX_txn_flags flags, TxnSafeHandle? parent = null, nint context = 0)
         : this(env.Handle, flags, parent, context)
@@ -15,8 +16,53 @@ public sealed class Txn : IDisposable
     public Txn(EnvSafeHandle env, MDBX_txn_flags flags, TxnSafeHandle? parent, nint context = 0)
     {
         this.envHandle = env;
+        this.isReadOnly = flags.HasFlag(MDBX_txn_flags.MDBX_TXN_RDONLY);
 
         Exceptions.ThrowOnError(Native.mdbx_txn_begin_ex(env, parent ?? TxnSafeHandle.Zero, flags, out this.handle, context));
+    }
+
+    private Txn(EnvSafeHandle env, TxnSafeHandle handle)
+    {
+        this.envHandle = env;
+        this.handle = handle;
+        this.isReadOnly = true;
+    }
+
+    /// <summary>
+    /// Creates a read-only transaction which reads the same MVCC-snapshot as this one.
+    /// A read-write transaction without changes can be cloned too.
+    /// </summary>
+    /// <remarks>
+    /// Unless the environment was opened with <see cref="MDBX_env_flags.MDBX_NOSTICKYTHREADS"/>, the clone is bound
+    /// to the current thread, which must differ from the thread of this transaction.
+    /// This transaction must not be used by another thread until the method returns.
+    /// </remarks>
+    public Txn Clone(nint context = 0)
+    {
+        var clone = new TxnSafeHandle();
+
+        Exceptions.ThrowOnError(Native.mdbx_txn_clone(this.handle, ref clone, context));
+
+        return new Txn(this.envHandle, clone);
+    }
+
+    /// <summary>
+    /// Same as <see cref="Clone"/>, but reuses the handle of an existing read-only transaction,
+    /// which is restarted on the MVCC-snapshot of this one.
+    /// </summary>
+    public void CloneTo(Txn target, nint context = 0)
+    {
+        // Must be checked here: on this error mdbx_txn_clone resets the passed handle as a read-only one,
+        // which crashes the process for a read-write transaction.
+        if (!target.isReadOnly || ReferenceEquals(target, this))
+        {
+            throw new ArgumentException("The target must be another read-only transaction.", nameof(target));
+        }
+
+        // The library keeps the passed handle, so the target doesn't need to be updated.
+        var clone = target.handle;
+
+        Exceptions.ThrowOnError(Native.mdbx_txn_clone(this.handle, ref clone, context));
     }
 
     public TxnSafeHandle Handle => this.handle;

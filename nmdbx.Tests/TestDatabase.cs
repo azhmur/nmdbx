@@ -7,10 +7,10 @@ internal sealed class TestDatabase : IDisposable
 {
     private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("nmdbx-tests-");
 
-    public TestDatabase()
+    public TestDatabase(MDBX_env_flags flags = MDBX_env_flags.MDBX_ENV_DEFAULTS)
     {
         this.Env.SetOption(MDBX_option.MDBX_opt_max_db, 16);
-        this.Env.Open(this.Path, MDBX_env_flags.MDBX_NOSUBDIR, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        this.Env.Open(this.Path, MDBX_env_flags.MDBX_NOSUBDIR | flags, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 
     public Env Env { get; } = new();

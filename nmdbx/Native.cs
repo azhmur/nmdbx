@@ -39,6 +39,9 @@ public static partial class Native
     public static partial MDBX_error mdbx_txn_begin_ex(EnvSafeHandle env, TxnSafeHandle parent, MDBX_txn_flags flags, out TxnSafeHandle txn, nint context);
 
     [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_txn_clone(TxnSafeHandle origin, ref TxnSafeHandle in_out_clone, nint context);
+
+    [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_txn_commit_ex(TxnSafeHandle txn, nint latency);
 
     [LibraryImport("mdbx")]
