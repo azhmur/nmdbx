@@ -55,27 +55,16 @@ public class TxnTests
     }
 
     [Test]
-    public async Task Put_NoOverwrite_ThrowsForExistingKey()
+    public void Put_NoOverwrite_ThrowsForExistingKey()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
 
         using var txn = db.Write();
 
-        // A synchronous assertion, since the transaction must stay on the thread which started it.
-        ApplicationException? error = null;
-        try
-        {
-            txn.Put(dbi, Bytes("a"), Bytes("other"), MDBX_put_flags.MDBX_NOOVERWRITE);
-        }
-        catch (ApplicationException e)
-        {
-            error = e;
-        }
-
-        txn.Dispose();
-
-        await Assert.That(error).IsNotNull();
+        // A synchronous test, since the transaction must stay on the thread which started it.
+        Assert.Throws<ApplicationException>(
+            () => txn.Put(dbi, Bytes("a"), Bytes("other"), MDBX_put_flags.MDBX_NOOVERWRITE));
     }
 
     [Test]

@@ -58,7 +58,7 @@ public sealed class Env : IDisposable
 
     public MDBX_envinfo GetInfo()
     {
-        Exceptions.ThrowOnError(Native.mdbx_env_info_ex(this.Handle, TxnSafeHandle.Zero, out var info, (nuint)376/*Unsafe.SizeOf<MDBX_envinfo>()*/));
+        Exceptions.ThrowOnError(Native.mdbx_env_info_ex(this.Handle, TxnSafeHandle.Zero, out var info, (nuint)Unsafe.SizeOf<MDBX_envinfo>()));
 
         return info;
     }

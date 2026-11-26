@@ -165,6 +165,7 @@ public unsafe struct MDBX_envinfo
 
         public int Count => Length;
 
+        [UnscopedRef]
         public ref TheElementType this[Index idx] => ref Span[idx];
 
         [UnscopedRef]

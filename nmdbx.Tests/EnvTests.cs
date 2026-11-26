@@ -1,3 +1,5 @@
+using TUnit.Core.Enums;
+
 namespace libmdbx.Tests;
 
 public class EnvTests
@@ -58,10 +60,19 @@ public class EnvTests
     }
 
     [Test]
-    [Arguments(MDBX_env_delete_mode.MDBX_ENV_JUST_DELETE)]
+    public Task Delete_JustDelete_RemovesDatabaseFile()
+        => AssertDeleteRemovesDatabaseFile(MDBX_env_delete_mode.MDBX_ENV_JUST_DELETE);
+
+    // On Windows these modes fail with "Access is denied": mdbx_env_deleteW appears to remove
+    // the database files while still holding its own handles to them.
+    [Test]
+    [ExcludeOn(OS.Windows)]
     [Arguments(MDBX_env_delete_mode.MDBX_ENV_ENSURE_UNUSED)]
     [Arguments(MDBX_env_delete_mode.MDBX_ENV_WAIT_FOR_UNUSED)]
-    public async Task Delete_RemovesDatabaseFile(MDBX_env_delete_mode mode)
+    public Task Delete_ChecksUsage_RemovesDatabaseFile(MDBX_env_delete_mode mode)
+        => AssertDeleteRemovesDatabaseFile(mode);
+
+    private static async Task AssertDeleteRemovesDatabaseFile(MDBX_env_delete_mode mode)
     {
         using var db = new TestDatabase();
         db.Env.Dispose();

@@ -16,7 +16,7 @@ internal static class Exceptions
             {
                 var ptr = Native.mdbx_strerror(error);
 
-                message = Marshal.PtrToStringAnsi(ptr);
+                message = Marshal.PtrToStringAnsi(ptr) ?? $"libmdbx error {error}";
             }
 
             throw new ApplicationException(message);
