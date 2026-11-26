@@ -5,13 +5,13 @@ namespace libmdbx;
 [StructLayout(LayoutKind.Sequential)]
 public struct MDBX_stat
 {
-    uint ms_psize;          /**< Size of a table page. This is the same for all tables in a database. */
-    uint ms_depth;          /**< Depth (height) of the B-tree */
-    ulong ms_branch_pages;   /**< Number of internal (non-leaf) pages */
-    ulong ms_leaf_pages;     /**< Number of leaf pages */
-    ulong ms_overflow_pages; /**< Number of large/overflow pages */
-    ulong ms_entries;        /**< Number of data items */
-    ulong ms_mod_txnid;      /**< Transaction ID of committed last modification */
+    public uint ms_psize;          /**< Size of a table page. This is the same for all tables in a database. */
+    public uint ms_depth;          /**< Depth (height) of the B-tree */
+    public ulong ms_branch_pages;   /**< Number of internal (non-leaf) pages */
+    public ulong ms_leaf_pages;     /**< Number of leaf pages */
+    public ulong ms_overflow_pages; /**< Number of large/overflow pages */
+    public ulong ms_entries;        /**< Number of data items */
+    public ulong ms_mod_txnid;      /**< Transaction ID of committed last modification */
 
     public override string ToString()
     {
