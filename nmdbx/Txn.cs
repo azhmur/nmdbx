@@ -82,6 +82,19 @@ public sealed class Txn : IDisposable
         return dbi;
     }
 
+    /// <summary>Renames the named table associated with the given handle. Requires a read-write transaction.</summary>
+    public void RenameDbi(uint dbi, string name)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_dbi_rename(this.handle, dbi, name));
+    }
+
+    /// <summary>Empties the table, or deletes it from the environment and closes its handle.</summary>
+    /// <param name="delete"><c>false</c> to only remove all the records, <c>true</c> to delete the table itself.</param>
+    public void DropDbi(uint dbi, bool delete)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_drop(this.handle, dbi, delete));
+    }
+
     public unsafe ReadOnlySpan<byte> Get(uint dbi, scoped ReadOnlySpan<byte> key)
     {
         fixed (byte *keyPtr = key)
@@ -112,6 +125,65 @@ public sealed class Txn : IDisposable
 
             value = data.AsSpan();
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Same as <see cref="Get(uint, ReadOnlySpan{byte})"/>, but uses the cache entry of the key to check quickly
+    /// whether the value has changed, instead of a full B-tree search.
+    /// </summary>
+    /// <param name="entry">
+    /// The cache entry of the key, <c>default</c> before the first use. It is updated in place,
+    /// so it must be a variable, a field or an array element, not a copy.
+    /// </param>
+    /// <param name="singleThreaded">
+    /// Whether the entry is used by a single thread only, which allows a faster code path.
+    /// Sharing the entry between threads requires <see cref="MDBX_env_flags.MDBX_NOSTICKYTHREADS"/>.
+    /// </param>
+    /// <exception cref="ApplicationException">The key is not found or another error occurred.</exception>
+    public ReadOnlySpan<byte> CacheGet(uint dbi, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry, bool singleThreaded = false)
+    {
+        var result = this.CacheGetCore(dbi, key, ref entry, singleThreaded, out var data);
+
+        Exceptions.ThrowOnError(result.errcode);
+
+        return data.AsSpan();
+    }
+
+    /// <summary>
+    /// Same as <see cref="TryGet(uint, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>, but uses the cache entry of the key.
+    /// See <see cref="CacheGet"/> for details.
+    /// </summary>
+    /// <param name="status">How the cache entry was used to get the result.</param>
+    public bool TryCacheGet(uint dbi, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
+        out ReadOnlySpan<byte> value, out MDBX_cache_status status, bool singleThreaded = false)
+    {
+        var result = this.CacheGetCore(dbi, key, ref entry, singleThreaded, out var data);
+
+        status = result.status;
+
+        if (result.errcode == MDBX_error.MDBX_NOTFOUND)
+        {
+            value = default;
+            return false;
+        }
+
+        Exceptions.ThrowOnError(result.errcode);
+
+        value = data.AsSpan();
+        return true;
+    }
+
+    private unsafe MDBX_cache_result CacheGetCore(uint dbi, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
+        bool singleThreaded, out MDBX_val data)
+    {
+        fixed (byte* keyPtr = key)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+
+            return singleThreaded
+                ? Native.mdbx_cache_get_SingleThreaded(this.handle, dbi, in keySpan, out data, ref entry)
+                : Native.mdbx_cache_get(this.handle, dbi, in keySpan, out data, ref entry);
         }
     }
 
