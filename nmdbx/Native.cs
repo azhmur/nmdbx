@@ -64,6 +64,12 @@ public static partial class Native
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_get(TxnSafeHandle txn, uint dbi, in MDBX_val key, out MDBX_val data);
 
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_del(TxnSafeHandle txn, uint dbi, in MDBX_val key, in MDBX_val data);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_del(TxnSafeHandle txn, uint dbi, in MDBX_val key, nint data);
+
     /** The entry is accessed by the library with atomic operations, so it must not be copied while shared by threads. */
     [LibraryImport("mdbx")]
     public static partial MDBX_cache_result mdbx_cache_get(TxnSafeHandle txn, uint dbi, in MDBX_val key, out MDBX_val data, ref MDBX_cache_entry entry);
@@ -76,6 +82,22 @@ public static partial class Native
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_put(TxnSafeHandle txn, uint dbi, in MDBX_val key, in MDBX_val data, MDBX_put_flags flags);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_replace(TxnSafeHandle txn, uint dbi, in MDBX_val key,
+        in MDBX_val newData, ref MDBX_val oldData, MDBX_put_flags flags);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_replace(TxnSafeHandle txn, uint dbi, in MDBX_val key,
+        nint newData, ref MDBX_val oldData, MDBX_put_flags flags);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_replace(TxnSafeHandle txn, uint dbi, in MDBX_val key,
+        in MDBX_val newData, nint oldData, MDBX_put_flags flags);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_replace(TxnSafeHandle txn, uint dbi, in MDBX_val key,
+        nint newData, nint oldData, MDBX_put_flags flags);
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_cursor_open(TxnSafeHandle txn, uint dbi, out CursorSafeHandle cursor);

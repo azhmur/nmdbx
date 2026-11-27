@@ -199,6 +199,55 @@ public sealed class Txn : IDisposable
         }
     }
 
+    /// <summary>Deletes the key and all of its values.</summary>
+    public unsafe void Delete(uint dbi, scoped ReadOnlySpan<byte> key)
+    {
+        fixed (byte* keyPtr = key)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+
+            Exceptions.ThrowOnError(Native.mdbx_del(this.handle, dbi, in keySpan, 0));
+        }
+    }
+
+    /// <summary>Deletes the key/value pair, if present.</summary>
+    public unsafe void Delete(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
+    {
+        fixed (byte* keyPtr = key)
+        fixed (byte* valuePtr = value)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var valueSpan = new MDBX_val(valuePtr, value);
+
+            Exceptions.ThrowOnError(Native.mdbx_del(this.handle, dbi, in keySpan, in valueSpan));
+        }
+    }
+
+    /// <summary>Replaces the value for a key, inserting it if it does not exist.</summary>
+    public unsafe void Replace(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value,
+        MDBX_put_flags flags = default)
+    {
+        if ((flags & (MDBX_put_flags.MDBX_CURRENT | MDBX_put_flags.MDBX_NOOVERWRITE)) ==
+            (MDBX_put_flags.MDBX_CURRENT | MDBX_put_flags.MDBX_NOOVERWRITE))
+        {
+            throw new ArgumentException("Selecting a duplicate value requires an old-value argument.", nameof(flags));
+        }
+
+        var oldValueLength = this.TryGet(dbi, key, out var oldValue) ? oldValue.Length : 0;
+        var oldValueBuffer = new byte[Math.Max(oldValueLength, 1)];
+
+        fixed (byte* keyPtr = key)
+        fixed (byte* valuePtr = value)
+        fixed (byte* oldValuePtr = oldValueBuffer)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var valueSpan = new MDBX_val(valuePtr, value);
+            var oldValueSpan = new MDBX_val(oldValuePtr, (nuint)oldValueBuffer.Length);
+
+            Exceptions.ThrowOnError(Native.mdbx_replace(this.handle, dbi, in keySpan, in valueSpan, ref oldValueSpan, flags));
+        }
+    }
+
     // Overloads for integer keys of tables with MDBX_INTEGERKEY, which are stored in the native byte order.
 
     public ReadOnlySpan<byte> Get(uint dbi, uint key) => this.Get(dbi, IntegerKey.AsBytes(in key));
@@ -216,6 +265,22 @@ public sealed class Txn : IDisposable
 
     public void Put(uint dbi, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(dbi, IntegerKey.AsBytes(in key), value, flags);
+
+    public void Delete(uint dbi, uint key) => this.Delete(dbi, IntegerKey.AsBytes(in key));
+
+    public void Delete(uint dbi, ulong key) => this.Delete(dbi, IntegerKey.AsBytes(in key));
+
+    public void Delete(uint dbi, uint key, ReadOnlySpan<byte> value)
+        => this.Delete(dbi, IntegerKey.AsBytes(in key), value);
+
+    public void Delete(uint dbi, ulong key, ReadOnlySpan<byte> value)
+        => this.Delete(dbi, IntegerKey.AsBytes(in key), value);
+
+    public void Replace(uint dbi, uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Replace(dbi, IntegerKey.AsBytes(in key), value, flags);
+
+    public void Replace(uint dbi, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Replace(dbi, IntegerKey.AsBytes(in key), value, flags);
 
     public void Commit()
     {

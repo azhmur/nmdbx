@@ -68,6 +68,108 @@ public class TxnTests
     }
 
     [Test]
+    public async Task Delete_RemovesKey()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable("a", "b");
+        bool foundA;
+        bool foundB;
+
+        using (var txn = db.Write())
+        {
+            txn.Delete(dbi, Bytes("a"));
+            txn.Commit();
+        }
+
+        using (var txn = db.Read())
+        {
+            foundA = txn.TryGet(dbi, Bytes("a"), out _);
+            foundB = txn.TryGet(dbi, Bytes("b"), out _);
+        }
+
+        await Assert.That(foundA).IsFalse();
+        await Assert.That(foundB).IsTrue();
+    }
+
+    [Test]
+    public async Task Delete_WithValue_RemovesMatchingPair()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable("a", "b");
+        bool foundA;
+        bool foundB;
+
+        using (var txn = db.Write())
+        {
+            txn.Delete(dbi, Bytes("a"), Bytes("va"));
+            txn.Commit();
+        }
+
+        using (var txn = db.Read())
+        {
+            foundA = txn.TryGet(dbi, Bytes("a"), out _);
+            foundB = txn.TryGet(dbi, Bytes("b"), out _);
+        }
+
+        await Assert.That(foundA).IsFalse();
+        await Assert.That(foundB).IsTrue();
+    }
+
+    [Test]
+    public async Task Replace_UpdatesExistingValue()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable("a");
+        string value;
+
+        using (var txn = db.Write())
+        {
+            txn.Replace(dbi, Bytes("a"), Bytes("new-value"));
+            txn.Commit();
+        }
+
+        using (var txn = db.Read())
+        {
+            value = Text(txn.Get(dbi, Bytes("a")));
+        }
+
+        await Assert.That(value).IsEqualTo("new-value");
+    }
+
+    [Test]
+    public async Task Replace_InsertsMissingValue()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+
+        using (var txn = db.Write())
+        {
+            txn.Replace(dbi, Bytes("a"), Bytes("new-value"));
+            txn.Commit();
+        }
+
+        using var read = db.Read();
+        await Assert.That(Text(read.Get(dbi, Bytes("a")))).IsEqualTo("new-value");
+    }
+
+    [Test]
+    public async Task Replace_HandlesValueWrittenEarlierInTransaction()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+
+        using (var txn = db.Write())
+        {
+            txn.Put(dbi, Bytes("a"), Bytes("a-long-value-written-in-this-transaction"));
+            txn.Replace(dbi, Bytes("a"), Bytes("new"));
+            txn.Commit();
+        }
+
+        using var read = db.Read();
+        await Assert.That(Text(read.Get(dbi, Bytes("a")))).IsEqualTo("new");
+    }
+
+    [Test]
     public async Task GetStats_CountsEntries()
     {
         using var db = new TestDatabase();
