@@ -1,0 +1,36 @@
+--- a/mdbx.c	2026-11-27 23:26:30.555000500 +0000
++++ b/mdbx.c	2026-11-27 23:26:30.587985000 +0000
+@@ -22328,11 +22328,12 @@
+           MDBX_cursor *const mx = &mc->subcur->cursor;
+           csr = cursor_seek(mx, &save_data, nullptr, MDBX_SET_RANGE);
+           rc = csr.err;
++          /* copy the found value back, ops without further moves would
++           * return the stale first multi-value otherwise, exact match or not */
++          if (rc == MDBX_SUCCESS)
++            *data = save_data;
+           if (csr.exact) {
+             cASSERT0(mc, csr.err == MDBX_SUCCESS);
+-            /* copy the found value back, ops without further moves would
+-             * return the stale first multi-value otherwise */
+-            *data = save_data;
+             if (op == MDBX_TO_EXACT_KEY_VALUE_LESSER_THAN)
+               rc = inner_prev(mx, data);
+             else if (op == MDBX_TO_EXACT_KEY_VALUE_GREATER_THAN)
+@@ -22392,12 +22393,13 @@
+           MDBX_cursor *const mx = &mc->subcur->cursor;
+           csr = cursor_seek(mx, &save_data, nullptr, MDBX_SET_RANGE);
+           rc = csr.err;
++          /* the seek wrote the found value into save_data, but the user's
++           * *data still holds the first multi-value from the outer seek:
++           * ops without further moves must copy it back, exact match or not */
++          if (rc == MDBX_SUCCESS)
++            *data = save_data;
+           if (csr.exact) {
+             cASSERT0(mc, csr.err == MDBX_SUCCESS);
+-            /* the seek wrote the found value into save_data, but the user's
+-             * *data still holds the first multi-value from the outer seek
+-             *: ops without further moves must copy it back */
+-            *data = save_data;
+             if (op == MDBX_TO_PAIR_LESSER_THAN)
+               rc = outer_prev(mc, key, data, MDBX_PREV);
+             else if (op == MDBX_TO_PAIR_GREATER_THAN)

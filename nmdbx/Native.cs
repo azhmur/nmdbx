@@ -28,7 +28,7 @@ public static partial class Native
     public static partial nint mdbx_strerror(MDBX_error errnum);
 
     [LibraryImport("mdbx")]
-    public static partial MDBX_error mdbx_dbi_open(TxnSafeHandle txn, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, MDBX_db_flags flags, out uint dbi);
+    public static partial MDBX_error mdbx_dbi_open(TxnSafeHandle txn, [MarshalAs(UnmanagedType.LPUTF8Str)] string? name, MDBX_db_flags flags, out uint dbi);
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_dbi_close(EnvSafeHandle env, nint dbi);
@@ -136,6 +136,75 @@ public static partial class Native
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_enumerate_tables(TxnSafeHandle txn, MDBX_table_enum_func func, nint ctx);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_env_set_geometry(EnvSafeHandle env, nint size_lower, nint size_now,
+        nint size_upper, nint growth_step, nint shrink_threshold, nint pagesize);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_env_get_option(EnvSafeHandle env, MDBX_option option, out ulong value);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_env_sync_ex(EnvSafeHandle env, [MarshalAs(UnmanagedType.U1)] bool force,
+        [MarshalAs(UnmanagedType.U1)] bool nonblock);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_env_open_for_recovery(EnvSafeHandle env,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string pathname, uint target_meta, [MarshalAs(UnmanagedType.U1)] bool writeable);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_env_open_for_recoveryW(EnvSafeHandle env,
+        [MarshalAs(UnmanagedType.LPWStr)] string pathname, uint target_meta, [MarshalAs(UnmanagedType.U1)] bool writeable);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_env_defrag(EnvSafeHandle env, nuint defrag_atleast, nuint time_atleast_dot16,
+        nuint defrag_enough, nuint time_limit_dot16, nint acceptable_backlash, nint preferred_batch,
+        nint progress_callback, nint ctx, out MDBX_defrag_result result);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_reader_check(EnvSafeHandle env, out int dead);
+
+    [LibraryImport("mdbx", EntryPoint = "mdbx_reader_list")]
+    public static partial MDBX_error mdbx_reader_list_windows(EnvSafeHandle env, MDBX_reader_list_func_windows func, nint ctx);
+
+    [LibraryImport("mdbx", EntryPoint = "mdbx_reader_list")]
+    public static partial MDBX_error mdbx_reader_list_posix(EnvSafeHandle env, MDBX_reader_list_func_posix func, nint ctx);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_env_set_hsr(EnvSafeHandle env, nint hsr_callback);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_txn_park(TxnSafeHandle txn, [MarshalAs(UnmanagedType.U1)] bool autounpark);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_txn_unpark(TxnSafeHandle txn, [MarshalAs(UnmanagedType.U1)] bool restart_if_ousted);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_dbi_stat(TxnSafeHandle txn, uint dbi, out MDBX_stat stat, nuint bytes);
+
+    [LibraryImport("mdbx")]
+    public static unsafe partial MDBX_error mdbx_cursor_get_batch(CursorSafeHandle cursor, out nuint count,
+        MDBX_val* pairs, nuint limit, MDBX_cursor_op op);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_bunch_delete(CursorSafeHandle cursor, MDBX_bunch_action action,
+        out ulong number_of_affected);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_estimate_move(CursorSafeHandle cursor, ref MDBX_val key, ref MDBX_val data,
+        MDBX_cursor_op move_op, out nint distance_items);
+
+    public delegate int MDBX_reader_list_func_windows(nint ctx, int num, int slot, uint pid, uint thread, ulong txnid,
+        ulong lag, nuint bytes_used, nuint bytes_retained);
+
+    public delegate int MDBX_reader_list_func_posix(nint ctx, int num, int slot, int pid, nuint thread, ulong txnid,
+        ulong lag, nuint bytes_used, nuint bytes_retained);
+
+    public delegate int MDBX_hsr_func_windows(nint env, nint txn, uint pid, uint tid, ulong laggard, uint gap, nuint space,
+        int retry);
+
+    public delegate int MDBX_hsr_func_posix(nint env, nint txn, int pid, nuint tid, ulong laggard, uint gap, nuint space,
+        int retry);
 
     /** The "don't change `logger`" value for mdbx_setup_debug() and mdbx_setup_debug_nofmt() */
     public const nint MDBX_LOGGER_DONTCHANGE = -1;

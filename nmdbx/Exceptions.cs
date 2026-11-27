@@ -19,7 +19,7 @@ internal static class Exceptions
                 message = Marshal.PtrToStringAnsi(ptr) ?? $"libmdbx error {error}";
             }
 
-            throw new ApplicationException(message);
+            throw new MdbxException(error, message);
         }
     }
 }

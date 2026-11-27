@@ -76,7 +76,8 @@ public sealed class Txn : IDisposable
 
     public Cursor OpenCursor(uint dbi) => new(this, dbi);
 
-    public uint OpenDbi(string name, MDBX_db_flags flags)
+    /// <summary>Opens the table with the given name, or the main (unnamed) one if the name is <c>null</c>, which is the default.</summary>
+    public uint OpenDbi(string? name = null, MDBX_db_flags flags = MDBX_db_flags.MDBX_DB_DEFAULTS)
     {
         Exceptions.ThrowOnError(Native.mdbx_dbi_open(this.handle, name, flags, out var dbi));
 
@@ -216,6 +217,122 @@ public sealed class Txn : IDisposable
     public void Put(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(dbi, EncodeKey(key), value, flags);
 
+    /// <summary>
+    /// Inserts a new key with the value, without overwriting. Same as <c>Put</c> with
+    /// <see cref="MDBX_put_flags.MDBX_NOOVERWRITE"/>.
+    /// </summary>
+    /// <exception cref="ApplicationException">The key already exists or another error occurred.</exception>
+    public void Insert(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
+        => this.Put(dbi, key, value, MDBX_put_flags.MDBX_NOOVERWRITE);
+
+    public void Insert(uint dbi, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
+        => this.Insert(dbi, EncodeKey(key), value);
+
+    /// <summary>Inserts the value of the key or overwrites the existing one.</summary>
+    public void Upsert(uint dbi, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value) => this.Put(dbi, key, value);
+
+    public void Upsert(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
+        => this.Put(dbi, EncodeKey(key), value);
+
+    public void Upsert(uint dbi, ulong key, ReadOnlySpan<byte> value) => this.Put(dbi, key, value);
+
+    /// <summary>Overwrites the value of an existing key.</summary>
+    /// <exception cref="MdbxException">The key is not found or another error occurred.</exception>
+    public void Update(uint dbi, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
+        => this.Put(dbi, key, value, MDBX_put_flags.MDBX_CURRENT);
+
+    public void Update(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
+        => this.Update(dbi, EncodeKey(key), value);
+
+    /// <summary>Appends a key which is greater than all the keys of the table, which is faster than inserting.</summary>
+    public void Append(uint dbi, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
+        => this.Put(dbi, key, value, MDBX_put_flags.MDBX_APPEND);
+
+    public void Append(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
+        => this.Append(dbi, EncodeKey(key), value);
+
+    /// <summary>Same as <c>Insert</c>, but doesn't fail if the key already exists.</summary>
+    /// <returns>false if the key already exists.</returns>
+    public unsafe bool TryInsert(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
+    {
+        fixed (byte* keyPtr = key)
+        fixed (byte* valPtr = value)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var valSpan = new MDBX_val(valPtr, value);
+
+            var errorCode = Native.mdbx_put(this.handle, dbi, in keySpan, in valSpan, MDBX_put_flags.MDBX_NOOVERWRITE);
+
+            if (errorCode == MDBX_error.MDBX_KEYEXIST)
+            {
+                return false;
+            }
+
+            Exceptions.ThrowOnError(errorCode);
+            return true;
+        }
+    }
+
+    public bool TryInsert(uint dbi, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
+        => this.TryInsert(dbi, EncodeKey(key), value);
+
+    /// <summary>Same as <c>Delete</c>, but doesn't fail if the key is not found.</summary>
+    /// <returns>false if the key is not found.</returns>
+    public unsafe bool TryDelete(uint dbi, scoped ReadOnlySpan<byte> key)
+    {
+        fixed (byte* keyPtr = key)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+
+            var errorCode = Native.mdbx_del(this.handle, dbi, in keySpan, 0);
+
+            if (errorCode == MDBX_error.MDBX_NOTFOUND)
+            {
+                return false;
+            }
+
+            Exceptions.ThrowOnError(errorCode);
+            return true;
+        }
+    }
+
+    public bool TryDelete(uint dbi, scoped ReadOnlySpan<char> key) => this.TryDelete(dbi, EncodeKey(key));
+
+    /// <summary>
+    /// Parks a read-only transaction, so it doesn't prevent writers from reusing the space while it is idle.
+    /// </summary>
+    /// <param name="autoUnpark">Whether the transaction may be used again without calling <see cref="Unpark"/>.</param>
+    public void Park(bool autoUnpark = false)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_txn_park(this.handle, autoUnpark));
+    }
+
+    /// <summary>Resumes a parked transaction.</summary>
+    /// <param name="restartIfOusted">
+    /// Whether to restart the transaction on a new snapshot if a writer has reclaimed the parked one.
+    /// </param>
+    /// <returns>true if the transaction was restarted.</returns>
+    public bool Unpark(bool restartIfOusted = true)
+    {
+        var errorCode = Native.mdbx_txn_unpark(this.handle, restartIfOusted);
+
+        if (errorCode == MDBX_error.MDBX_RESULT_TRUE)
+        {
+            return true;
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+        return false;
+    }
+
+    /// <summary>Returns the statistics of the table.</summary>
+    public MDBX_stat GetStats(uint dbi)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_dbi_stat(this.handle, dbi, out var stat, (nuint)Unsafe.SizeOf<MDBX_stat>()));
+
+        return stat;
+    }
+
     /// <summary>Deletes the key and all of its values.</summary>
     public unsafe void Delete(uint dbi, scoped ReadOnlySpan<byte> key)
     {
@@ -292,7 +409,13 @@ public sealed class Txn : IDisposable
     public void Put(uint dbi, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(dbi, IntegerKey.AsBytes(in key), value, flags);
 
-    public void Delete(uint dbi, uint key) => this.Delete(dbi, IntegerKey.AsBytes(in key));
+    public void Insert(uint dbi, uint key, scoped ReadOnlySpan<byte> value)
+        => this.Insert(dbi, IntegerKey.AsBytes(in key), value);
+
+    public void Insert(uint dbi, ulong key, scoped ReadOnlySpan<byte> value)
+        => this.Insert(dbi, IntegerKey.AsBytes(in key), value);
+
+    public void Delete(uint dbi, uint key)=> this.Delete(dbi, IntegerKey.AsBytes(in key));
 
     public void Delete(uint dbi, ulong key) => this.Delete(dbi, IntegerKey.AsBytes(in key));
 

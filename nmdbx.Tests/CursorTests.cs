@@ -65,6 +65,186 @@ public class CursorTests
     }
 
     [Test]
+    public async Task MoveFirstNextLastPrevious_MoveOverItems()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable("c", "a", "b");
+        var items = new List<string>();
+
+        using (var txn = db.Read())
+        using (var cursor = txn.OpenCursor(dbi))
+        {
+            Add(cursor.MoveFirst(out var key, out _), key);
+            Add(cursor.MoveNext(out key, out _), key);
+            Add(cursor.Current(out key, out _), key);
+            Add(cursor.MoveLast(out key, out _), key);
+            Add(cursor.MoveNext(out key, out _), key);
+            Add(cursor.MoveLast(out key, out _), key);
+            Add(cursor.MovePrevious(out key, out _), key);
+        }
+
+        await Assert.That(string.Join(",", items)).IsEqualTo("a,b,b,c,-,c,b");
+
+        void Add(bool found, ReadOnlySpan<byte> key) => items.Add(found ? Text(key) : "-");
+    }
+
+    [Test]
+    public async Task ToKey_SeeksRelativeToExistingKey()
+    {
+        await Assert.That(Seek("d")).IsEqualTo("d,b,d,d,d,f");
+    }
+
+    [Test]
+    public async Task ToKey_SeeksRelativeToMissingKey()
+    {
+        await Assert.That(Seek("c")).IsEqualTo("-,b,b,-,d,d");
+    }
+
+    [Test]
+    public async Task ToKey_BeyondTheEnds_ReturnsFalse()
+    {
+        await Assert.That(Seek("a")).IsEqualTo("-,-,-,-,b,b");
+        await Assert.That(Seek("g")).IsEqualTo("-,f,f,-,-,-");
+    }
+
+    [Test]
+    public async Task ToMulti_MovesOverValuesAndKeys()
+    {
+        using var db = new TestDatabase();
+        var items = new List<string>();
+        uint dbi;
+
+        using (var txn = db.Write())
+        {
+            dbi = txn.OpenDbi("dups", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
+
+            foreach (var (key, value) in new[] { ("a", "1"), ("a", "2"), ("a", "3"), ("b", "4"), ("b", "5") })
+            {
+                txn.Put(dbi, key, Bytes(value));
+            }
+
+            txn.Commit();
+        }
+
+        using (var txn = db.Read())
+        using (var cursor = txn.OpenCursor(dbi))
+        {
+            Add(cursor.MoveFirst(out var key, out var value), value);
+            Add(cursor.ToCurrentLastMulti(out key, out value), value);
+            Add(cursor.ToCurrentPrevMulti(out key, out value), value);
+            Add(cursor.ToCurrentFirstMulti(out key, out value), value);
+            Add(cursor.ToCurrentNextMulti(out key, out value), value);
+            Add(cursor.ToNextFirstMulti(out key, out value), value);
+            Add(cursor.ToPreviousLastMulti(out key, out value), value);
+        }
+
+        await Assert.That(string.Join(",", items)).IsEqualTo("1,3,2,1,2,4,3");
+
+        void Add(bool found, ReadOnlySpan<byte> value) => items.Add(found ? Text(value) : "-");
+    }
+
+    /// <summary>
+    /// Results of ToKeyExact, ToKeyLesserThan, ToKeyLesserOrEqual, ToKeyEqual, ToKeyGreaterOrEqual
+    /// and ToKeyGreaterThan in a table with the keys "b", "d" and "f". "-" means not found.
+    /// </summary>
+    private static string Seek(string searchKey)
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable("b", "d", "f");
+        var items = new List<string>();
+
+        using (var txn = db.Read())
+        using (var cursor = txn.OpenCursor(dbi))
+        {
+            Add(cursor.ToKeyExact(searchKey, out var key, out _), key);
+            Add(cursor.ToKeyLesserThan(searchKey, out key, out _), key);
+            Add(cursor.ToKeyLesserOrEqual(searchKey, out key, out _), key);
+            Add(cursor.ToKeyEqual(searchKey, out key, out _), key);
+            Add(cursor.ToKeyGreaterOrEqual(searchKey, out key, out _), key);
+            Add(cursor.ToKeyGreaterThan(searchKey, out key, out _), key);
+        }
+
+        return string.Join(",", items);
+
+        void Add(bool found, ReadOnlySpan<byte> key) => items.Add(found ? Text(key) : "-");
+    }
+
+    // The table has the values 1, 3 and 5 of the key "a", and the value 2 of the key "c".
+    // The results are of LesserThan, LesserOrEqual, Equal, GreaterOrEqual and GreaterThan, "-" means not found.
+    [Test]
+    [Arguments("a", "3", "a1,a3,a3,a3,a5")]
+    [Arguments("a", "4", "a3,a3,-,a5,a5")]
+    [Arguments("a", "6", "a5,a5,-,-,-")]
+    [Arguments("b", "0", "-,-,-,-,-")]
+    public async Task ToExactKeyValue_SeeksValuesOfGivenKey(string searchKey, string searchValue, string expected)
+    {
+        using var db = new TestDatabase();
+        var dbi = CreateDuplicates(db);
+        var items = new List<string>();
+
+        using (var txn = db.Read())
+        using (var cursor = txn.OpenCursor(dbi))
+        {
+            var needle = Bytes(searchValue);
+
+            Add(cursor.ToExactKeyValueLesserThan(searchKey, needle, out var key, out var value), key, value);
+            Add(cursor.ToExactKeyValueLesserOrEqual(searchKey, needle, out key, out value), key, value);
+            Add(cursor.ToExactKeyValueEqual(searchKey, needle, out key, out value), key, value);
+            Add(cursor.ToExactKeyValueGreaterOrEqual(searchKey, needle, out key, out value), key, value);
+            Add(cursor.ToExactKeyValueGreaterThan(searchKey, needle, out key, out value), key, value);
+        }
+
+        await Assert.That(string.Join(",", items)).IsEqualTo(expected);
+
+        void Add(bool found, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
+            => items.Add(found ? Text(key) + Text(value) : "-");
+    }
+
+    [Test]
+    [Arguments("a", "3", "a1,a3,a3,a3,a3,a5")]
+    [Arguments("a", "6", "a5,a5,-,-,c2,c2")]
+    [Arguments("b", "0", "a5,a5,-,-,c2,c2")]
+    [Arguments("c", "2", "a5,c2,c2,c2,c2,-")]
+    public async Task ToPair_SeeksPairs(string searchKey, string searchValue, string expected)
+    {
+        using var db = new TestDatabase();
+        var dbi = CreateDuplicates(db);
+        var items = new List<string>();
+
+        using (var txn = db.Read())
+        using (var cursor = txn.OpenCursor(dbi))
+        {
+            var needle = Bytes(searchValue);
+
+            Add(cursor.ToPairLesserThan(searchKey, needle, out var key, out var value), key, value);
+            Add(cursor.ToPairLesserOrEqual(searchKey, needle, out key, out value), key, value);
+            Add(cursor.ToPairEqual(searchKey, needle, out key, out value), key, value);
+            Add(cursor.ToPairExact(searchKey, needle, out key, out value), key, value);
+            Add(cursor.ToPairGreaterOrEqual(searchKey, needle, out key, out value), key, value);
+            Add(cursor.ToPairGreaterThan(searchKey, needle, out key, out value), key, value);
+        }
+
+        await Assert.That(string.Join(",", items)).IsEqualTo(expected);
+
+        void Add(bool found, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
+            => items.Add(found ? Text(key) + Text(value) : "-");
+    }
+
+    private static uint CreateDuplicates(TestDatabase db)
+    {
+        using var txn = db.Write();
+        var dbi = txn.OpenDbi("dups", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
+
+        foreach (var (key, value) in new[] { ("a", "1"), ("a", "3"), ("a", "5"), ("c", "2") })
+        {
+            txn.Put(dbi, key, Bytes(value));
+        }
+
+        txn.Commit();
+        return dbi;
+    }
+
+    [Test]
     public async Task PutCountDelete_ModifyTable()
     {
         using var db = new TestDatabase();

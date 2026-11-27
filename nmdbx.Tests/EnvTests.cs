@@ -13,6 +13,32 @@ public class EnvTests
     }
 
     [Test]
+    public async Task Open_WithDefaults_CreatesWritableMappedFile()
+    {
+        var directory = Directory.CreateTempSubdirectory("nmdbx-tests-");
+
+        try
+        {
+            var path = Path.Combine(directory.FullName, "data.mdbx");
+            uint mode;
+
+            using (var env = new Env())
+            {
+                env.Open(path);
+                mode = env.GetInfo().mi_mode;
+            }
+
+            await Assert.That(File.Exists(path)).IsTrue();
+            // A file at the path confirms MDBX_NOSUBDIR, which is not reported in mi_mode.
+            await Assert.That(((MDBX_env_flags)mode).HasFlag(MDBX_env_flags.MDBX_WRITEMAP)).IsTrue();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public async Task GetInfo_ReturnsPageSizes()
     {
         using var db = new TestDatabase();
@@ -57,6 +83,78 @@ public class EnvTests
 
         await Assert.That(stats.ms_entries).IsEqualTo(0UL);
         await Assert.That(stats.ms_psize).IsEqualTo(db.Env.GetInfo().mi_dxb_pagesize);
+    }
+
+    [Test]
+    public async Task StartWrite_CommittedChanges_AreVisible()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+
+        using (var txn = db.Env.StartWrite())
+        {
+            txn.Put(dbi, "a", TestDatabase.Bytes("va"));
+            txn.Commit();
+        }
+
+        using var read = db.Read();
+        var value = TestDatabase.Text(read.Get(dbi, "a"));
+
+        await Assert.That(value).IsEqualTo("va");
+    }
+
+    [Test]
+    public async Task StartRead_ReadsCommittedValues()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable("a");
+        string value;
+
+        using (var txn = db.Env.StartRead())
+        {
+            value = TestDatabase.Text(txn.Get(dbi, "a"));
+        }
+
+        await Assert.That(value).IsEqualTo("va");
+    }
+
+    [Test]
+    public void StartRead_RejectsWrites()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+
+        using var txn = db.Env.StartRead();
+
+        // A synchronous test, since the transaction must stay on the thread which started it.
+        Assert.Throws<ApplicationException>(() => txn.Put(dbi, "a", TestDatabase.Bytes("va")));
+    }
+
+    [Test]
+    public async Task StartWrite_DontWait_WhenWriterIsActive_Throws()
+    {
+        using var db = new TestDatabase();
+        using var writer = db.Env.StartWrite();
+
+        await Assert.That(() => db.Env.StartWrite(dontWait: true)).Throws<ApplicationException>();
+    }
+
+    [Test]
+    public async Task StartWrite_Nested_CommitsIntoParent()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+        using var parent = db.Env.StartWrite();
+
+        using (var child = db.Env.StartWrite(parent))
+        {
+            child.Put(dbi, "a", TestDatabase.Bytes("va"));
+            child.Commit();
+        }
+
+        var value = TestDatabase.Text(parent.Get(dbi, "a"));
+
+        await Assert.That(value).IsEqualTo("va");
     }
 
     [Test]

@@ -68,6 +68,53 @@ public class TxnTests
     }
 
     [Test]
+    public async Task OpenDbi_WithoutArguments_OpensMainTable()
+    {
+        using var db = new TestDatabase();
+        string value;
+
+        using (var txn = db.Write())
+        {
+            txn.Insert(txn.OpenDbi(), "a", Bytes("va"));
+            txn.Commit();
+        }
+
+        using (var txn = db.Read())
+        {
+            value = Text(txn.Get(txn.OpenDbi(name: null), "a"));
+        }
+
+        await Assert.That(value).IsEqualTo("va");
+    }
+
+    [Test]
+    public async Task Insert_AddsNewKey()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+        string value;
+
+        using (var txn = db.Write())
+        {
+            txn.Insert(dbi, "a", Bytes("va"));
+            value = Text(txn.Get(dbi, Bytes("a")));
+        }
+
+        await Assert.That(value).IsEqualTo("va");
+    }
+
+    [Test]
+    public void Insert_ThrowsForExistingKey()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable("a");
+
+        using var txn = db.Write();
+
+        Assert.Throws<ApplicationException>(() => txn.Insert(dbi, Bytes("a"), Bytes("other")));
+    }
+
+    [Test]
     public async Task Delete_RemovesKey()
     {
         using var db = new TestDatabase();

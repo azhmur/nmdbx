@@ -1,0 +1,47 @@
+using static libmdbx.Examples.Example;
+
+namespace libmdbx.Examples;
+
+/// <summary>
+/// Parking of a long read-only transaction, which lets writers and the garbage collector progress, and resuming
+/// it on the same snapshot. Port of examples/c++/16-parking.c++ from libmdbx.
+/// </summary>
+internal static class Parking
+{
+    public static void Run()
+    {
+        using var env = Open(NewPath("16-parking"));
+
+        using (var txn = env.StartWrite())
+        {
+            txn.Insert(txn.OpenDbi(), "key", "v1"u8);
+            txn.Commit();
+        }
+
+        using var rtxn = env.StartRead();
+        var table = rtxn.OpenDbi();
+        Console.WriteLine($"reader before park: {Text(rtxn.Get(table, "key"))}");
+
+        // The parked reader stops holding the snapshot.
+        rtxn.Park();
+
+        // A writer needs its own thread, since this one has an active read-only transaction.
+        using (var writer = new Worker(_ =>
+               {
+                   using var wtxn = env.StartWrite();
+                   wtxn.Upsert(wtxn.OpenDbi(), "key", "v2"u8);
+                   wtxn.Commit();
+               }))
+        {
+            writer.Join();
+        }
+
+        Console.WriteLine("writer committed v2 while reader parked");
+
+        // The reader continues with its previous snapshot.
+        rtxn.Unpark();
+        Console.WriteLine($"reader after unpark: {Text(rtxn.Get(table, "key"))}");
+
+        Console.WriteLine("ok: parked reader released slot, resumed with unchanged snapshot");
+    }
+}
