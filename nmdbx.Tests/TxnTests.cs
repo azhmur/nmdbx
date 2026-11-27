@@ -170,6 +170,45 @@ public class TxnTests
     }
 
     [Test]
+    public async Task CharSpanKeys_AreEncodedAsUtf8()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+        const string key = "ключ-表";
+        bool found;
+        string value;
+        string cachedValue;
+
+        using (var txn = db.Write())
+        {
+            txn.Put(dbi, key.AsSpan(), Bytes("initial"));
+            txn.Replace(dbi, key.AsSpan(), Bytes("updated"));
+            txn.Commit();
+        }
+
+        using (var txn = db.Read())
+        {
+            value = Text(txn.Get(dbi, Bytes("ключ-表")));
+            found = txn.TryGet(dbi, key.AsSpan(), out _);
+            var cacheEntry = default(MDBX_cache_entry);
+            cachedValue = Text(txn.CacheGet(dbi, key.AsSpan(), ref cacheEntry));
+        }
+
+        await Assert.That(value).IsEqualTo("updated");
+        await Assert.That(cachedValue).IsEqualTo("updated");
+        await Assert.That(found).IsTrue();
+
+        using (var txn = db.Write())
+        {
+            txn.Delete(dbi, key.AsSpan());
+            txn.Commit();
+        }
+
+        using var read = db.Read();
+        await Assert.That(read.TryGet(dbi, key.AsSpan(), out _)).IsFalse();
+    }
+
+    [Test]
     public async Task GetStats_CountsEntries()
     {
         using var db = new TestDatabase();

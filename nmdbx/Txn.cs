@@ -1,4 +1,5 @@
 ﻿using System.Runtime.CompilerServices;
+using System.Text;
 
 namespace libmdbx;
 
@@ -128,6 +129,11 @@ public sealed class Txn : IDisposable
         }
     }
 
+    public ReadOnlySpan<byte> Get(uint dbi, scoped ReadOnlySpan<char> key) => this.Get(dbi, EncodeKey(key));
+
+    public bool TryGet(uint dbi, scoped ReadOnlySpan<char> key, out ReadOnlySpan<byte> value)
+        => this.TryGet(dbi, EncodeKey(key), out value);
+
     /// <summary>
     /// Same as <see cref="Get(uint, ReadOnlySpan{byte})"/>, but uses the cache entry of the key to check quickly
     /// whether the value has changed, instead of a full B-tree search.
@@ -174,6 +180,14 @@ public sealed class Txn : IDisposable
         return true;
     }
 
+    public ReadOnlySpan<byte> CacheGet(uint dbi, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
+        bool singleThreaded = false)
+        => this.CacheGet(dbi, EncodeKey(key), ref entry, singleThreaded);
+
+    public bool TryCacheGet(uint dbi, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
+        out ReadOnlySpan<byte> value, out MDBX_cache_status status, bool singleThreaded = false)
+        => this.TryCacheGet(dbi, EncodeKey(key), ref entry, out value, out status, singleThreaded);
+
     private unsafe MDBX_cache_result CacheGetCore(uint dbi, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
         bool singleThreaded, out MDBX_val data)
     {
@@ -199,6 +213,9 @@ public sealed class Txn : IDisposable
         }
     }
 
+    public void Put(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(dbi, EncodeKey(key), value, flags);
+
     /// <summary>Deletes the key and all of its values.</summary>
     public unsafe void Delete(uint dbi, scoped ReadOnlySpan<byte> key)
     {
@@ -222,6 +239,11 @@ public sealed class Txn : IDisposable
             Exceptions.ThrowOnError(Native.mdbx_del(this.handle, dbi, in keySpan, in valueSpan));
         }
     }
+
+    public void Delete(uint dbi, scoped ReadOnlySpan<char> key) => this.Delete(dbi, EncodeKey(key));
+
+    public void Delete(uint dbi, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
+        => this.Delete(dbi, EncodeKey(key), value);
 
     /// <summary>Replaces the value for a key, inserting it if it does not exist.</summary>
     public unsafe void Replace(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value,
@@ -247,6 +269,10 @@ public sealed class Txn : IDisposable
             Exceptions.ThrowOnError(Native.mdbx_replace(this.handle, dbi, in keySpan, in valueSpan, ref oldValueSpan, flags));
         }
     }
+
+    public void Replace(uint dbi, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value,
+        MDBX_put_flags flags = default)
+        => this.Replace(dbi, EncodeKey(key), value, flags);
 
     // Overloads for integer keys of tables with MDBX_INTEGERKEY, which are stored in the native byte order.
 
@@ -308,6 +334,13 @@ public sealed class Txn : IDisposable
     public void Dispose()
     {
         this.handle.Dispose();
+    }
+
+    private static byte[] EncodeKey(scoped ReadOnlySpan<char> key)
+    {
+        var bytes = new byte[Encoding.UTF8.GetByteCount(key)];
+        Encoding.UTF8.GetBytes(key, bytes);
+        return bytes;
     }
 
     /// <summary>Returns information about the transaction.</summary>

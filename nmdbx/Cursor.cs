@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace libmdbx;
 
 public sealed class Cursor : IDisposable
@@ -73,6 +75,10 @@ public sealed class Cursor : IDisposable
         }
     }
 
+    public bool TryGet(MDBX_cursor_op op, ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
+        out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value, out bool exact)
+        => this.TryGet(op, EncodeKey(searchKey), searchValue, out key, out value, out exact);
+
     public unsafe void Put(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
     {
         fixed (byte* keyPtr = key)
@@ -84,6 +90,9 @@ public sealed class Cursor : IDisposable
             Exceptions.ThrowOnError(Native.mdbx_cursor_put(this.handle, in keySpan, ref valSpan, flags));
         }
     }
+
+    public void Put(scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(EncodeKey(key), value, flags);
 
     // Overloads for integer keys of tables with MDBX_INTEGERKEY, which are stored in the native byte order.
 
@@ -139,6 +148,13 @@ public sealed class Cursor : IDisposable
             value = valueVal.iov_base == (nint)valPtr ? searchValue[..(int)valueVal.iov_len] : valueVal.AsSpan();
             return true;
         }
+    }
+
+    private static byte[] EncodeKey(scoped ReadOnlySpan<char> key)
+    {
+        var bytes = new byte[Encoding.UTF8.GetByteCount(key)];
+        Encoding.UTF8.GetBytes(key, bytes);
+        return bytes;
     }
 
     private bool Get(ref MDBX_val key, ref MDBX_val value, MDBX_cursor_op op, out bool exact)

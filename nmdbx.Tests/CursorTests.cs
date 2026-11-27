@@ -86,6 +86,31 @@ public class CursorTests
     }
 
     [Test]
+    public async Task CharSpanKeys_AreEncodedAsUtf8()
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+        string item;
+
+        using (var txn = db.Write())
+        using (var cursor = txn.OpenCursor(dbi))
+        {
+            cursor.Put("ключ".AsSpan(), Bytes("value"));
+            txn.Commit();
+        }
+
+        using (var txn = db.Read())
+        using (var cursor = txn.OpenCursor(dbi))
+        {
+            var found = cursor.TryGet(MDBX_cursor_op.MDBX_SET, "ключ".AsSpan(), default,
+                out var key, out var value, out var exact);
+            item = $"{Text(key)}={Text(value)}:{exact}:{found}";
+        }
+
+        await Assert.That(item).IsEqualTo("ключ=value:True:True");
+    }
+
+    [Test]
     public async Task Renew_AllowsReuseInNewTransaction()
     {
         using var db = new TestDatabase();
