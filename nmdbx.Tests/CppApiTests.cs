@@ -362,6 +362,112 @@ public class CppApiTests
         Assert.Throws<BadValueSizeException>(() => ((ReadOnlySpan<byte>)"abc"u8).AsUInt32());
     }
 
+    [Test]
+    public async Task GetCopy_StaysValidAfterTransactionEnds()
+    {
+        using var db = new TestDatabase();
+        var map = db.CreateTable("a");
+        byte[] copy;
+
+        using (var txn = db.Read())
+        {
+            copy = txn.GetCopy(map, "a");
+            Assert.Throws<NotFoundException>(() => txn.GetCopy(map, "missing"));
+        }
+
+        // The database is changed and closed, so the mapped memory is not readable anymore.
+        using (var txn = db.Write())
+        {
+            txn.Upsert(map, "a", "changed"u8);
+            txn.Commit();
+        }
+
+        db.Env.Close();
+
+        await Assert.That(((ReadOnlySpan<byte>)copy).AsString()).IsEqualTo("va");
+    }
+
+    [Test]
+    public async Task TryGetCopy_ReportsMissingKey()
+    {
+        using var db = new TestDatabase();
+        var map = db.CreateTable("a");
+        bool found, missing;
+        byte[]? value, absent;
+
+        using (var txn = db.Read())
+        {
+            found = txn.TryGetCopy(map, "a", out value);
+            missing = txn.TryGetCopy(map, "missing", out absent);
+        }
+
+        await Assert.That(found).IsTrue();
+        await Assert.That(Text(value)).IsEqualTo("va");
+        await Assert.That(missing).IsFalse();
+        await Assert.That(absent).IsNull();
+    }
+
+    [Test]
+    public async Task TryGet_IntoBuffer_CopiesValueOrThrowsIfTooSmall()
+    {
+        using var db = new TestDatabase();
+        var map = db.CreateTable("a");
+        var buffer = new byte[16];
+        bool found, missing;
+        int written;
+
+        using (var txn = db.Read())
+        {
+            found = txn.TryGet(map, "a", buffer, out written);
+            missing = txn.TryGet(map, "missing", buffer, out _);
+
+            Assert.Throws<ArgumentException>(() => txn.TryGet(map, "a", new byte[1], out _));
+        }
+
+        await Assert.That(found).IsTrue();
+        await Assert.That(Text(buffer.AsSpan(0, written))).IsEqualTo("va");
+        await Assert.That(missing).IsFalse();
+    }
+
+    [Test]
+    public async Task TryGet_IntoBufferWriter_AppendsValue()
+    {
+        using var db = new TestDatabase();
+        var map = db.CreateTable("a", "b");
+        var writer = new System.Buffers.ArrayBufferWriter<byte>();
+        bool missing;
+
+        using (var txn = db.Read())
+        {
+            txn.TryGet(map, "a", writer);
+            txn.TryGet(map, "b", writer);
+            missing = txn.TryGet(map, "missing", writer);
+        }
+
+        await Assert.That(Text(writer.WrittenSpan)).IsEqualTo("vavb");
+        await Assert.That(missing).IsFalse();
+    }
+
+    [Test]
+    public async Task GetCopy_WithIntegerKey_ReturnsValue()
+    {
+        using var db = new TestDatabase();
+        byte[] copy;
+        bool found;
+
+        using (var txn = db.Write())
+        {
+            var map = txn.CreateMap("ordinal", KeyMode.Ordinal, ValueMode.Single);
+            txn.Insert(map, 42UL, "answer"u8);
+
+            copy = txn.GetCopy(map, 42UL);
+            found = txn.TryGetCopy(map, 43UL, out _);
+        }
+
+        await Assert.That(Text(copy)).IsEqualTo("answer");
+        await Assert.That(found).IsFalse();
+    }
+
     private static MapHandle OpenMulti(TestDatabase db)
     {
         using var txn = db.Write();

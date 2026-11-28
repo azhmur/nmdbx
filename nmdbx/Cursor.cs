@@ -2,6 +2,14 @@ using System.Text;
 
 namespace libmdbx;
 
+/// <summary>A cursor, same as <c>mdbx::cursor_managed</c> of the C++ API.</summary>
+/// <remarks>
+/// The keys and values returned as <see cref="ReadOnlySpan{T}"/> point into the memory-mapped database without
+/// copying. They are valid only until the next change made by the transaction of the cursor (including the changes
+/// made through any cursor, e.g. <see cref="Put(ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/> or
+/// <see cref="Erase(bool)"/>) or the end of the transaction, whichever comes first. Using them afterwards reads stale
+/// data or crashes the process. To keep a key or a value longer, copy it with <c>ToArray()</c>.
+/// </remarks>
 public sealed class Cursor : IDisposable
 {
     private readonly CursorSafeHandle handle;
@@ -28,6 +36,7 @@ public sealed class Cursor : IDisposable
     /// Same as <c>move()</c> of the C++ API with <c>throw_notfound = false</c>.
     /// </summary>
     /// <returns>false if no matching item was found.</returns>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool Move(MoveOperation operation, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore((MDBX_cursor_op)operation, out key, out value);
 
@@ -38,18 +47,22 @@ public sealed class Cursor : IDisposable
     /// <param name="exact">false if the operation returned <see cref="MDBX_error.MDBX_RESULT_TRUE"/>,
     /// e.g. <see cref="MDBX_cursor_op.MDBX_SET_LOWERBOUND"/> positioned at a greater item.</param>
     /// <returns>false if no matching item was found.</returns>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool Move(MoveOperation operation, ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value, out bool exact)
         => this.MoveCore((MDBX_cursor_op)operation, searchKey, searchValue, out key, out value, out exact);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool Move(MoveOperation operation, ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value, out bool exact)
         => this.MoveCore((MDBX_cursor_op)operation, EncodeKey(searchKey), searchValue, out key, out value, out exact);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool Move(MoveOperation operation, uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value, out bool exact)
         => this.MoveCore((MDBX_cursor_op)operation, searchKey, searchValue, out key, out value, out exact);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool Move(MoveOperation operation, ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value, out bool exact)
         => this.MoveCore((MDBX_cursor_op)operation, searchKey, searchValue, out key, out value, out exact);
@@ -107,139 +120,176 @@ public sealed class Cursor : IDisposable
     // i.e. they behave as the C++ methods with throw_notfound = false.
 
     /// <summary>Moves to the first item.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToFirst(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_FIRST, out key, out value);
 
     /// <summary>Moves to the last item.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToLast(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_LAST, out key, out value);
 
     /// <summary>Moves to the next item, or to the first one if the cursor is not positioned yet.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToNext(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_NEXT, out key, out value);
 
     /// <summary>Moves to the previous item, or to the last one if the cursor is not positioned yet.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPrevious(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_PREV, out key, out value);
 
     /// <summary>Returns the item at the current position. Throws if the cursor was never positioned.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool Current(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_GET_CURRENT, out key, out value);
 
     // Moving over the multi-values (duplicates) of tables with MDBX_DUPSORT.
 
     /// <summary>Moves to the first value of the current key.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToCurrentFirstMulti(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_FIRST_DUP, out key, out value);
 
     /// <summary>Moves to the previous value of the current key.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToCurrentPrevMulti(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_PREV_DUP, out key, out value);
 
     /// <summary>Moves to the next value of the current key.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToCurrentNextMulti(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_NEXT_DUP, out key, out value);
 
     /// <summary>Moves to the last value of the current key.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToCurrentLastMulti(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_LAST_DUP, out key, out value);
 
     /// <summary>Moves to the first value of the next key.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToNextFirstMulti(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_NEXT_NODUP, out key, out value);
 
     /// <summary>Moves to the last value of the previous key.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPreviousLastMulti(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_PREV_NODUP, out key, out value);
 
     // Seeking by key.
 
     /// <summary>Moves to the given key.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyExact(ReadOnlySpan<byte> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_SET_KEY, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyExact(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToKeyExact(EncodeKey(searchKey), out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyExact(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_SET_KEY, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyExact(ulong searchKey, out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_SET_KEY, searchKey, default, out key, out value, out _);
 
     /// <summary>Moves to the last key less than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserThan(ReadOnlySpan<byte> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_LESSER_THAN, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserThan(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToKeyLesserThan(EncodeKey(searchKey), out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserThan(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_LESSER_THAN, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserThan(ulong searchKey, out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_LESSER_THAN, searchKey, default, out key, out value, out _);
 
     /// <summary>Moves to the last key not greater than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserOrEqual(ReadOnlySpan<byte> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_LESSER_OR_EQUAL, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserOrEqual(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToKeyLesserOrEqual(EncodeKey(searchKey), out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserOrEqual(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_LESSER_OR_EQUAL, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserOrEqual(ulong searchKey, out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_LESSER_OR_EQUAL, searchKey, default, out key, out value, out _);
 
     /// <summary>Moves to the key equal to the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyEqual(ReadOnlySpan<byte> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_EQUAL, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyEqual(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToKeyEqual(EncodeKey(searchKey), out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyEqual(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_EQUAL, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyEqual(ulong searchKey, out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_EQUAL, searchKey, default, out key, out value, out _);
 
     /// <summary>Moves to the first key not less than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterOrEqual(ReadOnlySpan<byte> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_GREATER_OR_EQUAL, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterOrEqual(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToKeyGreaterOrEqual(EncodeKey(searchKey), out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterOrEqual(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_GREATER_OR_EQUAL, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterOrEqual(ulong searchKey, out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_GREATER_OR_EQUAL, searchKey, default, out key, out value, out _);
 
     /// <summary>Moves to the first key greater than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterThan(ReadOnlySpan<byte> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_GREATER_THAN, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterThan(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToKeyGreaterThan(EncodeKey(searchKey), out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterThan(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_GREATER_THAN, searchKey, default, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterThan(ulong searchKey, out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_KEY_GREATER_THAN, searchKey, default, out key, out value, out _);
 
     // Seeking by key and value in tables with MDBX_DUPSORT.
 
     /// <summary>Moves to the given key/value pair.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool FindMultivalue(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_GET_BOTH, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the first value of the given key which is not less than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool LowerBoundMultivalue(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_GET_BOTH_RANGE, searchKey, searchValue, out key, out value, out _);
@@ -247,86 +297,106 @@ public sealed class Cursor : IDisposable
     // The given key, with values relative to the given one.
 
     /// <summary>Moves to the last value of the given key which is less than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserThan(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_LESSER_THAN, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserThan(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToExactKeyValueLesserThan(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserThan(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_LESSER_THAN, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserThan(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_LESSER_THAN, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the last value of the given key which is not greater than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserOrEqual(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_LESSER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserOrEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToExactKeyValueLesserOrEqual(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserOrEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_LESSER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserOrEqual(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_LESSER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the value of the given key which is equal to the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueEqual(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToExactKeyValueEqual(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueEqual(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_EQUAL, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the first value of the given key which is not less than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterOrEqual(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_GREATER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterOrEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToExactKeyValueGreaterOrEqual(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterOrEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_GREATER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterOrEqual(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_GREATER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the first value of the given key which is greater than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterThan(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_GREATER_THAN, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterThan(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToExactKeyValueGreaterThan(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterThan(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_GREATER_THAN, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterThan(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_GREATER_THAN, searchKey, searchValue, out key, out value, out _);
@@ -334,103 +404,127 @@ public sealed class Cursor : IDisposable
     // Key/value pairs, ordered by keys and then by values, relative to the given pair.
 
     /// <summary>Moves to the last pair less than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserThan(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_LESSER_THAN, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserThan(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToPairLesserThan(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserThan(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_LESSER_THAN, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserThan(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_LESSER_THAN, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the last pair not greater than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserOrEqual(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_LESSER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserOrEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToPairLesserOrEqual(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserOrEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_LESSER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserOrEqual(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_LESSER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the pair equal to the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairEqual(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToPairEqual(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairEqual(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Same as <c>ToPairEqual</c>.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairExact(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairExact(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToPairExact(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairExact(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairExact(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the first pair not less than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterOrEqual(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_GREATER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterOrEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToPairGreaterOrEqual(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterOrEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_GREATER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterOrEqual(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_GREATER_OR_EQUAL, searchKey, searchValue, out key, out value, out _);
 
     /// <summary>Moves to the first pair greater than the given one.</summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterThan(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_GREATER_THAN, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterThan(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.ToPairGreaterThan(EncodeKey(searchKey), searchValue, out key, out value);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterThan(uint searchKey, ReadOnlySpan<byte> searchValue,
         out uint key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_GREATER_THAN, searchKey, searchValue, out key, out value, out _);
 
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterThan(ulong searchKey, ReadOnlySpan<byte> searchValue,
         out ulong key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_TO_PAIR_GREATER_THAN, searchKey, searchValue, out key, out value, out _);

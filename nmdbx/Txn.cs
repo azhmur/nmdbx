@@ -1,8 +1,17 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace libmdbx;
 
+/// <summary>A transaction, same as <c>mdbx::txn_managed</c> of the C++ API.</summary>
+/// <remarks>
+/// The values returned as <see cref="ReadOnlySpan{T}"/> point into the memory-mapped database without copying.
+/// They are valid only until the next change made by the transaction or its end, whichever comes first.
+/// The methods named <c>GetCopy</c>, <c>TryGetCopy</c> and the <c>TryGet</c> overloads which take a destination
+/// return copies, which stay valid.
+/// </remarks>
 public sealed class Txn : IDisposable
 {
     private readonly EnvSafeHandle envHandle;
@@ -132,7 +141,14 @@ public sealed class Txn : IDisposable
         return stat;
     }
 
-    /// <summary>Returns the value of the key.</summary>
+    /// <summary>Returns the value of the key, without copying it.</summary>
+    /// <remarks>
+    /// The returned span points into the memory-mapped database, so it is valid only until the next change made by
+    /// this transaction (<c>Put</c>, <c>Insert</c>, <c>Erase</c> etc.) or the end of the transaction, whichever comes
+    /// first. Using it afterwards reads stale data or crashes the process. To keep the value longer, copy it with
+    /// <see cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>, <see cref="TryGetCopy(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
+    /// or <c>ToArray()</c>.
+    /// </remarks>
     /// <exception cref="NotFoundException">The key is not found.</exception>
     public unsafe ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<byte> key)
     {
@@ -147,6 +163,7 @@ public sealed class Txn : IDisposable
     }
 
     /// <summary>Same as <c>Get</c>, but returns false if the key is not found.</summary>
+    /// <remarks><inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})" path="/remarks/node()"/></remarks>
     public unsafe bool TryGet(MapHandle map, scoped ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
     {
         fixed (byte* keyPtr = key)
@@ -168,10 +185,115 @@ public sealed class Txn : IDisposable
         }
     }
 
+    /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})"/>
     public ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<char> key) => this.Get(map, EncodeKey(key));
 
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>
     public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, out ReadOnlySpan<byte> value)
         => this.TryGet(map, EncodeKey(key), out value);
+
+    // Copying reads, which return values that stay valid after the transaction ends,
+    // like mdbx::buffer of the C++ API.
+
+    /// <summary>Returns a copy of the value of the key, which stays valid after the transaction ends.</summary>
+    /// <exception cref="NotFoundException">The key is not found.</exception>
+    public byte[] GetCopy(MapHandle map, scoped ReadOnlySpan<byte> key) => this.Get(map, key).ToArray();
+
+    /// <inheritdoc cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>
+    public byte[] GetCopy(MapHandle map, scoped ReadOnlySpan<char> key) => this.GetCopy(map, EncodeKey(key));
+
+    /// <inheritdoc cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>
+    public byte[] GetCopy(MapHandle map, uint key) => this.GetCopy(map, IntegerKey.AsBytes(in key));
+
+    /// <inheritdoc cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>
+    public byte[] GetCopy(MapHandle map, ulong key) => this.GetCopy(map, IntegerKey.AsBytes(in key));
+
+    /// <summary>
+    /// Same as <see cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>, but returns false if the key is not found.
+    /// </summary>
+    public bool TryGetCopy(MapHandle map, scoped ReadOnlySpan<byte> key, [NotNullWhen(true)] out byte[]? value)
+    {
+        if (this.TryGet(map, key, out var span))
+        {
+            value = span.ToArray();
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
+    /// <inheritdoc cref="TryGetCopy(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
+    public bool TryGetCopy(MapHandle map, scoped ReadOnlySpan<char> key, [NotNullWhen(true)] out byte[]? value)
+        => this.TryGetCopy(map, EncodeKey(key), out value);
+
+    /// <inheritdoc cref="TryGetCopy(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
+    public bool TryGetCopy(MapHandle map, uint key, [NotNullWhen(true)] out byte[]? value)
+        => this.TryGetCopy(map, IntegerKey.AsBytes(in key), out value);
+
+    /// <inheritdoc cref="TryGetCopy(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
+    public bool TryGetCopy(MapHandle map, ulong key, [NotNullWhen(true)] out byte[]? value)
+        => this.TryGetCopy(map, IntegerKey.AsBytes(in key), out value);
+
+    /// <summary>Copies the value of the key into the caller's buffer, without allocating.</summary>
+    /// <param name="destination">The buffer, which must be large enough for the value.</param>
+    /// <param name="written">The length of the value.</param>
+    /// <returns>false if the key is not found.</returns>
+    /// <exception cref="ArgumentException">The buffer is too small, the message tells the required length.</exception>
+    public bool TryGet(MapHandle map, scoped ReadOnlySpan<byte> key, Span<byte> destination, out int written)
+    {
+        if (!this.TryGet(map, key, out var value))
+        {
+            written = 0;
+            return false;
+        }
+
+        if (!value.TryCopyTo(destination))
+        {
+            throw new ArgumentException(
+                $"The buffer has {destination.Length} bytes, while the value has {value.Length}.", nameof(destination));
+        }
+
+        written = value.Length;
+        return true;
+    }
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, Span{byte}, out int)"/>
+    public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, Span<byte> destination, out int written)
+        => this.TryGet(map, EncodeKey(key), destination, out written);
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, Span{byte}, out int)"/>
+    public bool TryGet(MapHandle map, uint key, Span<byte> destination, out int written)
+        => this.TryGet(map, IntegerKey.AsBytes(in key), destination, out written);
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, Span{byte}, out int)"/>
+    public bool TryGet(MapHandle map, ulong key, Span<byte> destination, out int written)
+        => this.TryGet(map, IntegerKey.AsBytes(in key), destination, out written);
+
+    /// <summary>Appends a copy of the value of the key to the buffer writer, e.g. an <see cref="ArrayBufferWriter{T}"/>.</summary>
+    /// <returns>false if the key is not found, in which case nothing is written.</returns>
+    public bool TryGet(MapHandle map, scoped ReadOnlySpan<byte> key, IBufferWriter<byte> destination)
+    {
+        if (!this.TryGet(map, key, out var value))
+        {
+            return false;
+        }
+
+        destination.Write(value);
+        return true;
+    }
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, IBufferWriter{byte})"/>
+    public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, IBufferWriter<byte> destination)
+        => this.TryGet(map, EncodeKey(key), destination);
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, IBufferWriter{byte})"/>
+    public bool TryGet(MapHandle map, uint key, IBufferWriter<byte> destination)
+        => this.TryGet(map, IntegerKey.AsBytes(in key), destination);
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, IBufferWriter{byte})"/>
+    public bool TryGet(MapHandle map, ulong key, IBufferWriter<byte> destination)
+        => this.TryGet(map, IntegerKey.AsBytes(in key), destination);
 
     /// <summary>
     /// Same as <see cref="Get(MapHandle, ReadOnlySpan{byte})"/>, but uses the cache entry of the key to check quickly
@@ -185,6 +307,7 @@ public sealed class Txn : IDisposable
     /// Whether the entry is used by a single thread only, which allows a faster code path.
     /// Sharing the entry between threads requires <see cref="MDBX_env_flags.MDBX_NOSTICKYTHREADS"/>.
     /// </param>
+    /// <remarks><inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})" path="/remarks/node()"/></remarks>
     /// <exception cref="NotFoundException">The key is not found.</exception>
     public ReadOnlySpan<byte> GetCached(MapHandle map, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
         bool singleThreaded = false)
@@ -201,6 +324,7 @@ public sealed class Txn : IDisposable
     /// of the key. See <see cref="GetCached"/> for details.
     /// </summary>
     /// <param name="status">How the cache entry was used to get the result.</param>
+    /// <remarks><inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})" path="/remarks/node()"/></remarks>
     public bool TryGetCached(MapHandle map, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
         out ReadOnlySpan<byte> value, out MDBX_cache_status status, bool singleThreaded = false)
     {
@@ -220,10 +344,12 @@ public sealed class Txn : IDisposable
         return true;
     }
 
+    /// <inheritdoc cref="GetCached(MapHandle, ReadOnlySpan{byte}, ref MDBX_cache_entry, bool)"/>
     public ReadOnlySpan<byte> GetCached(MapHandle map, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
         bool singleThreaded = false)
         => this.GetCached(map, EncodeKey(key), ref entry, singleThreaded);
 
+    /// <inheritdoc cref="TryGetCached(MapHandle, ReadOnlySpan{byte}, ref MDBX_cache_entry, out ReadOnlySpan{byte}, out MDBX_cache_status, bool)"/>
     public bool TryGetCached(MapHandle map, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
         out ReadOnlySpan<byte> value, out MDBX_cache_status status, bool singleThreaded = false)
         => this.TryGetCached(map, EncodeKey(key), ref entry, out value, out status, singleThreaded);
@@ -404,13 +530,17 @@ public sealed class Txn : IDisposable
 
     // Overloads for integer keys of maps with KeyMode.Ordinal, which are stored in the native byte order.
 
+    /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})"/>
     public ReadOnlySpan<byte> Get(MapHandle map, uint key) => this.Get(map, IntegerKey.AsBytes(in key));
 
+    /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})"/>
     public ReadOnlySpan<byte> Get(MapHandle map, ulong key) => this.Get(map, IntegerKey.AsBytes(in key));
 
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>
     public bool TryGet(MapHandle map, uint key, out ReadOnlySpan<byte> value)
         => this.TryGet(map, IntegerKey.AsBytes(in key), out value);
 
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>
     public bool TryGet(MapHandle map, ulong key, out ReadOnlySpan<byte> value)
         => this.TryGet(map, IntegerKey.AsBytes(in key), out value);
 
