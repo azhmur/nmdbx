@@ -3,12 +3,12 @@ using static libmdbx.Tests.TestDatabase;
 
 namespace libmdbx.Tests;
 
-public class CacheGetTests
+public class GetCachedTests
 {
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task TryCacheGet_FillsEntryThenHits(bool singleThreaded)
+    public async Task TryGetCached_FillsEntryThenHits(bool singleThreaded)
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a", "b");
@@ -18,10 +18,10 @@ public class CacheGetTests
 
         using (var txn = db.Read())
         {
-            txn.TryCacheGet(dbi, Bytes("a"), ref entry, out var value, out firstStatus, singleThreaded);
+            txn.TryGetCached(dbi, Bytes("a"), ref entry, out var value, out firstStatus, singleThreaded);
             first = Text(value);
 
-            txn.TryCacheGet(dbi, Bytes("a"), ref entry, out value, out secondStatus, singleThreaded);
+            txn.TryGetCached(dbi, Bytes("a"), ref entry, out value, out secondStatus, singleThreaded);
             second = Text(value);
         }
 
@@ -34,7 +34,7 @@ public class CacheGetTests
     }
 
     [Test]
-    public async Task TryCacheGet_ConfirmsEntryAfterUnrelatedCommit()
+    public async Task TryGetCached_ConfirmsEntryAfterUnrelatedCommit()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -44,20 +44,20 @@ public class CacheGetTests
 
         using (var txn = db.Read())
         {
-            txn.TryCacheGet(dbi, Bytes("a"), ref entry, out _, out _);
+            txn.TryGetCached(dbi, Bytes("a"), ref entry, out _, out _);
         }
 
         // A commit which doesn't touch the table of the cached key.
         using (var txn = db.Write())
         {
-            var other = txn.OpenDbi("other", MDBX_db_flags.MDBX_CREATE);
+            var other = txn.OpenMap("other", MDBX_db_flags.MDBX_CREATE);
             txn.Put(other, Bytes("x"), Bytes("vx"));
             txn.Commit();
         }
 
         using (var txn = db.Read())
         {
-            txn.TryCacheGet(dbi, Bytes("a"), ref entry, out var data, out status);
+            txn.TryGetCached(dbi, Bytes("a"), ref entry, out var data, out status);
             value = Text(data);
         }
 
@@ -66,7 +66,7 @@ public class CacheGetTests
     }
 
     [Test]
-    public async Task TryCacheGet_RefreshesEntryAfterValueChanged()
+    public async Task TryGetCached_RefreshesEntryAfterValueChanged()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -76,7 +76,7 @@ public class CacheGetTests
 
         using (var txn = db.Read())
         {
-            txn.TryCacheGet(dbi, Bytes("a"), ref entry, out _, out _);
+            txn.TryGetCached(dbi, Bytes("a"), ref entry, out _, out _);
         }
 
         using (var txn = db.Write())
@@ -87,7 +87,7 @@ public class CacheGetTests
 
         using (var txn = db.Read())
         {
-            txn.TryCacheGet(dbi, Bytes("a"), ref entry, out var data, out status);
+            txn.TryGetCached(dbi, Bytes("a"), ref entry, out var data, out status);
             value = Text(data);
         }
 
@@ -96,7 +96,7 @@ public class CacheGetTests
     }
 
     [Test]
-    public async Task TryCacheGet_ReportsDirtyValueInWriteTransaction()
+    public async Task TryGetCached_ReportsDirtyValueInWriteTransaction()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -107,7 +107,7 @@ public class CacheGetTests
         using (var txn = db.Write())
         {
             txn.Put(dbi, Bytes("a"), Bytes("uncommitted"));
-            txn.TryCacheGet(dbi, Bytes("a"), ref entry, out var data, out status);
+            txn.TryGetCached(dbi, Bytes("a"), ref entry, out var data, out status);
             value = Text(data);
         }
 
@@ -119,7 +119,7 @@ public class CacheGetTests
     }
 
     [Test]
-    public async Task TryCacheGet_ReturnsFalseForMissingKey()
+    public async Task TryGetCached_ReturnsFalseForMissingKey()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -129,8 +129,8 @@ public class CacheGetTests
 
         using (var txn = db.Read())
         {
-            first = txn.TryCacheGet(dbi, Bytes("missing"), ref entry, out _, out _);
-            second = txn.TryCacheGet(dbi, Bytes("missing"), ref entry, out _, out secondStatus);
+            first = txn.TryGetCached(dbi, Bytes("missing"), ref entry, out _, out _);
+            second = txn.TryGetCached(dbi, Bytes("missing"), ref entry, out _, out secondStatus);
         }
 
         // The absence of a key is cached too.
@@ -140,7 +140,7 @@ public class CacheGetTests
     }
 
     [Test]
-    public void CacheGet_ThrowsForMissingKey()
+    public void GetCached_ThrowsForMissingKey()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -148,11 +148,11 @@ public class CacheGetTests
 
         using var txn = db.Read();
 
-        Assert.Throws<ApplicationException>(() => txn.CacheGet(dbi, Bytes("missing"), ref entry));
+        Assert.Throws<ApplicationException>(() => txn.GetCached(dbi, Bytes("missing"), ref entry));
     }
 
     [Test]
-    public async Task CacheGet_ReturnsValue()
+    public async Task GetCached_ReturnsValue()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -161,7 +161,7 @@ public class CacheGetTests
 
         using (var txn = db.Read())
         {
-            value = Text(txn.CacheGet(dbi, Bytes("a"), ref entry));
+            value = Text(txn.GetCached(dbi, Bytes("a"), ref entry));
         }
 
         await Assert.That(value).IsEqualTo("va");

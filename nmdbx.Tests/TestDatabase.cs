@@ -9,7 +9,7 @@ internal sealed class TestDatabase : IDisposable
 
     public TestDatabase(MDBX_env_flags flags = MDBX_env_flags.MDBX_ENV_DEFAULTS, Action<Env>? configure = null)
     {
-        this.Env.SetOption(MDBX_option.MDBX_opt_max_db, 16);
+        this.Env.SetExtraOption(ExtraRuntimeOption.MaxMaps, 16);
         configure?.Invoke(this.Env);
         this.Env.Open(this.Path, MDBX_env_flags.MDBX_NOSUBDIR | flags, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
@@ -23,10 +23,10 @@ internal sealed class TestDatabase : IDisposable
     public Txn Read() => new(this.Env, MDBX_txn_flags.MDBX_TXN_RDONLY);
 
     /// <summary>Creates a table with the given keys, each having the value "v" + key.</summary>
-    public uint CreateTable(params string[] keys)
+    public MapHandle CreateTable(params string[] keys)
     {
         using var txn = this.Write();
-        var dbi = txn.OpenDbi("table", MDBX_db_flags.MDBX_CREATE);
+        var dbi = txn.OpenMap("table", MDBX_db_flags.MDBX_CREATE);
 
         foreach (var key in keys)
         {

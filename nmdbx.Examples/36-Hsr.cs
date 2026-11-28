@@ -12,9 +12,9 @@ internal static class Hsr
     public static void Run()
     {
         // A compact geometry and the lazy durability.
-        const nint size = 256 * KiB;
-        using var env = Open(NewPath("36-hsr"), Lazy,
-            env => env.SetGeometry(sizeLower: size, sizeNow: size, sizeUpper: size));
+        var geo = new Geometry { SizeLower = 256 * 1024, SizeNow = 256 * 1024, SizeUpper = 256 * 1024 };
+        using var env = new Env(NewPath("36-hsr"), new CreateParameters().SetGeometry(geo),
+            new OperateParameters().LazyWeakTail());
 
         using var releaseReader = new ManualResetEventSlim();
         using var readerReleased = new ManualResetEventSlim();
@@ -36,7 +36,7 @@ internal static class Hsr
         // The keys which the writer overwrites, so their old versions are held by the slow reader.
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < 200; ++i)
             {
@@ -51,7 +51,7 @@ internal static class Hsr
         {
             using (var rtxn = env.StartRead())
             {
-                _ = rtxn.Get(rtxn.OpenDbi(), "k0");
+                _ = rtxn.Get(rtxn.OpenMap(), "k0");
                 self.Signal(1);
                 releaseReader.Wait(TimeSpan.FromSeconds(30));
             }
@@ -69,7 +69,7 @@ internal static class Hsr
             try
             {
                 using var txn = env.StartWrite();
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
                 var value = Bytes(new string('x', 2048 + attempt * 4096));
 
                 for (var i = 0; i < 200; ++i)
@@ -80,7 +80,7 @@ internal static class Hsr
                 txn.Commit();
                 wrote = true;
             }
-            catch (MdbxException ex) when (ex.Error == MDBX_error.MDBX_MAP_FULL)
+            catch (DbFullException)
             {
                 // Either the callback has been invoked already, or the geometry limit is reached.
             }
@@ -98,7 +98,7 @@ internal static class Hsr
         if (!wrote)
         {
             using var txn = env.StartWrite();
-            txn.Upsert(txn.OpenDbi(), "after-release", "ok"u8);
+            txn.Upsert(txn.OpenMap(), "after-release", "ok"u8);
             txn.Commit();
         }
 

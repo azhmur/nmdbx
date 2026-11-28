@@ -13,12 +13,12 @@ internal static class PatternRingBuffer
 
     public static void Run()
     {
-        using var env = Open(NewPath("43-pattern-ring-buffer"));
+        using var env = EnvOpen(NewPath("43-pattern-ring-buffer"));
 
         // Writes 12 elements into the buffer of 5 slots.
         using (var txn = env.StartWrite())
         {
-            var ring = txn.OpenDbi("ring", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_INTEGERKEY);
+            var ring = txn.CreateMap("ring", KeyMode.Ordinal, ValueMode.Single);
 
             for (var i = 0; i < 12; ++i)
             {
@@ -30,12 +30,12 @@ internal static class PatternRingBuffer
 
         // Traverses the buffer in the order of slots.
         using var rtxn = env.StartRead();
-        using var cursor = rtxn.OpenCursor(rtxn.OpenDbi("ring", MDBX_db_flags.MDBX_INTEGERKEY));
+        using var cursor = rtxn.OpenCursor(rtxn.OpenMap("ring", KeyMode.Ordinal, ValueMode.Single));
         var contents = new StringBuilder();
 
-        for (var found = cursor.MoveFirst(out _, out var value); found; found = cursor.MoveNext(out _, out value))
+        for (var found = cursor.ToFirst(out _, out var value); found; found = cursor.ToNext(out _, out value))
         {
-            contents.Append(Text(value)).Append(' ');
+            contents.Append(value.AsString()).Append(' ');
         }
 
         Console.WriteLine($"buffer contents: {contents}");

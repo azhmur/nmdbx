@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using static libmdbx.Examples.Example;
 
@@ -10,29 +9,27 @@ namespace libmdbx.Examples;
 /// </summary>
 internal static class Dupsort
 {
-    private const MDBX_db_flags Flags = MDBX_db_flags.MDBX_DUPSORT | MDBX_db_flags.MDBX_DUPFIXED;
-
     public static void Run()
     {
-        using var env = Open(NewPath("07-dupsort"));
+        using var env = EnvOpen(NewPath("07-dupsort"));
         var key = "sensor"u8;
 
         using (var txn = env.StartWrite())
         {
             // All the values of a key must have the same length, here 4 bytes of uint.
-            var table = txn.OpenDbi("multi", MDBX_db_flags.MDBX_CREATE | Flags);
+            var multi = txn.CreateMap("multi", KeyMode.Usual, ValueMode.MultiSamelength);
 
             foreach (var value in (uint[])[5, 1, 9, 3, 7])
             {
-                txn.Upsert(table, key, Pack(value));
+                txn.Upsert(multi, key, Wrap(value));
             }
 
             txn.Commit();
         }
 
         using var rtxn = env.StartRead();
-        var multi = rtxn.OpenDbi("multi", Flags);
-        using var cursor = rtxn.OpenCursor(multi);
+        var rmulti = rtxn.OpenMap("multi", KeyMode.Usual, ValueMode.MultiSamelength);
+        using var cursor = rtxn.OpenCursor(rmulti);
 
         // Reading all the values of a key, which are stored sorted.
         var all = new StringBuilder();
@@ -41,21 +38,21 @@ internal static class Dupsort
              found;
              found = cursor.ToCurrentNextMulti(out _, out item))
         {
-            all.Append(Unpack(item)).Append(' ');
+            all.Append(item.AsUInt32()).Append(' ');
         }
 
         Console.WriteLine($"values(sensor): {all}");
 
         // The exact search of a "key + value" pair.
-        var exact = cursor.FindMultivalue(key, Pack(9), out _, out var value9)
-            ? Unpack(value9).ToString()
+        var exact = cursor.FindMultivalue(key, Wrap(9), out _, out var value9)
+            ? value9.AsUInt32().ToString()
             : "<none>";
 
         Console.WriteLine($"get_both(9) -> {exact}");
 
         // The first value not less than the given one.
-        var range = cursor.LowerBoundMultivalue(key, Pack(6), out _, out var value6)
-            ? Unpack(value6).ToString()
+        var range = cursor.LowerBoundMultivalue(key, Wrap(6), out _, out var value6)
+            ? value6.AsUInt32().ToString()
             : "<none>";
 
         Console.WriteLine($"get_both_range(>=6) -> {range}");
@@ -63,12 +60,6 @@ internal static class Dupsort
         Console.WriteLine("ok: DUPSORT|DUPFIXED, GET_BOTH/GET_BOTH_RANGE");
     }
 
-    private static byte[] Pack(uint value)
-    {
-        var bytes = new byte[sizeof(uint)];
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
-        return bytes;
-    }
-
-    private static uint Unpack(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt32LittleEndian(bytes);
+    /// <summary>The bytes of the value in the native byte order, same as <c>mdbx::slice::wrap()</c>.</summary>
+    private static byte[] Wrap(uint value) => BitConverter.GetBytes(value);
 }

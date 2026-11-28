@@ -66,7 +66,7 @@ public class IntegerKeyTests
 
             // A new cursor, since the one used for putting is already positioned.
             using var reader = txn.OpenCursor(dbi);
-            while (reader.TryGet(MDBX_cursor_op.MDBX_NEXT, out var key, out _))
+            while (reader.Move(MoveOperation.Next, out var key, out _))
             {
                 keys.Add(BitConverter.ToUInt32(key));
             }
@@ -76,11 +76,11 @@ public class IntegerKeyTests
     }
 
     [Test]
-    [Arguments(MDBX_cursor_op.MDBX_SET, 20UL, true)]
-    [Arguments(MDBX_cursor_op.MDBX_SET_KEY, 20UL, true)]
-    [Arguments(MDBX_cursor_op.MDBX_SET_RANGE, 11UL, true)]
-    [Arguments(MDBX_cursor_op.MDBX_SET_LOWERBOUND, 11UL, false)]
-    public async Task Cursor_UInt64Keys_Lookup(MDBX_cursor_op op, ulong searchKey, bool expectedExact)
+    [Arguments(MoveOperation.SeekKey, 20UL, true)]
+    [Arguments(MoveOperation.KeyExact, 20UL, true)]
+    [Arguments(MoveOperation.KeyLowerbound, 11UL, true)]
+    [Arguments(MoveOperation.SetLowerbound, 11UL, false)]
+    public async Task Cursor_UInt64Keys_Lookup(MoveOperation op, ulong searchKey, bool expectedExact)
     {
         using var db = new TestDatabase();
         bool found, exact;
@@ -94,9 +94,9 @@ public class IntegerKeyTests
             txn.Put(dbi, 20UL, Bytes("twenty"));
             using var cursor = txn.OpenCursor(dbi);
 
-            found = cursor.TryGet(op, searchKey, default, out foundKey, out var value, out exact);
+            found = cursor.Move(op, searchKey, default, out foundKey, out var value, out exact);
             foundValue = Text(value);
-            cursor.TryGet(MDBX_cursor_op.MDBX_GET_CURRENT, out var current, out _);
+            cursor.Move(MoveOperation.GetCurrent, out var current, out _);
             currentKey = BitConverter.ToUInt64(current);
         }
 
@@ -119,7 +119,7 @@ public class IntegerKeyTests
             using var cursor = txn.OpenCursor(dbi);
             cursor.Put(1u, Bytes("one"));
 
-            found = cursor.TryGet(MDBX_cursor_op.MDBX_SET, 2u, default, out _, out _, out _);
+            found = cursor.Move(MoveOperation.SeekKey, 2u, default, out _, out _, out _);
         }
 
         await Assert.That(found).IsFalse();
@@ -141,7 +141,7 @@ public class IntegerKeyTests
             }
 
             using var cursor = txn.OpenCursor(dbi);
-            while (cursor.TryGet(MDBX_cursor_op.MDBX_NEXT, out _, out var value))
+            while (cursor.Move(MoveOperation.Next, out _, out var value))
             {
                 values.Add(Text(value));
             }
@@ -150,6 +150,6 @@ public class IntegerKeyTests
         await Assert.That(string.Join(",", values)).IsEqualTo("-10,0,2");
     }
 
-    private static uint OpenTable(Txn txn)
-        => txn.OpenDbi("integers", MDBX_db_flags.MDBX_INTEGERKEY | MDBX_db_flags.MDBX_CREATE);
+    private static MapHandle OpenTable(Txn txn)
+        => txn.OpenMap("integers", MDBX_db_flags.MDBX_INTEGERKEY | MDBX_db_flags.MDBX_CREATE);
 }

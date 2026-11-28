@@ -10,11 +10,11 @@ internal static class TreeHeight
 {
     public static void Run()
     {
-        using var env = Open(NewPath("18-tree-height"));
+        using var env = EnvOpen(NewPath("18-tree-height"));
 
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < 5000; ++i)
             {
@@ -26,7 +26,7 @@ internal static class TreeHeight
             txn.Commit();
         }
 
-        var stat = env.GetStats();
+        var stat = env.GetStat();
         Console.WriteLine($"stat: depth={stat.ms_depth} leaf={stat.ms_leaf_pages} branch={stat.ms_branch_pages}" +
                           $" overflow={stat.ms_overflow_pages} entries={stat.ms_entries}");
 

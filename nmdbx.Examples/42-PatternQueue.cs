@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using static libmdbx.Examples.Example;
 
@@ -10,16 +9,14 @@ namespace libmdbx.Examples;
 /// </summary>
 internal static class PatternQueue
 {
-    private const MDBX_db_flags Flags = MDBX_db_flags.MDBX_INTEGERKEY;
-
     public static void Run()
     {
-        using var env = Open(NewPath("42-pattern-queue"));
+        using var env = EnvOpen(NewPath("42-pattern-queue"));
 
         // The producer.
         using (var txn = env.StartWrite())
         {
-            var queue = txn.OpenDbi("queue", MDBX_db_flags.MDBX_CREATE | Flags);
+            var queue = txn.CreateMap("queue", KeyMode.Ordinal, ValueMode.Single);
             ulong sequence = 0;
 
             foreach (var task in (string[])["a", "b", "c"])
@@ -35,12 +32,13 @@ internal static class PatternQueue
 
         using (var txn = env.StartWrite())
         {
-            using var cursor = txn.OpenCursor(txn.OpenDbi("queue", Flags));
+            var queue = txn.OpenMap("queue", KeyMode.Ordinal, ValueMode.Single);
+            using var cursor = txn.OpenCursor(queue);
 
-            while (cursor.MoveFirst(out var key, out var task))
+            while (cursor.ToFirst(out var key, out var task))
             {
-                dequeued.Append($"{BinaryPrimitives.ReadUInt64LittleEndian(key)}:{Text(task)} ");
-                cursor.Delete();
+                dequeued.Append($"{key.AsUInt64()}:{task.AsString()} ");
+                cursor.Erase(false);
             }
 
             txn.Commit();
@@ -49,7 +47,8 @@ internal static class PatternQueue
         Console.WriteLine($"dequeued: {dequeued}");
 
         using var rtxn = env.StartRead();
-        Check(rtxn.GetStats(rtxn.OpenDbi("queue", Flags)).ms_entries == 0, "queue not empty after drain");
+        var rqueue = rtxn.OpenMap("queue", KeyMode.Ordinal, ValueMode.Single);
+        Check(rtxn.GetMapStat(rqueue).ms_entries == 0, "queue not empty after drain");
 
         Console.WriteLine("queue empty after drain");
         Console.WriteLine("ok: queue pattern works");

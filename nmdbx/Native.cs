@@ -11,7 +11,10 @@ public static partial class Native
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_env_close_ex(nint env, [MarshalAs(UnmanagedType.Bool)] bool dont_sync);
-    
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_env_resurrect_after_fork(EnvSafeHandle env);
+
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_env_open(EnvSafeHandle env, [MarshalAs(UnmanagedType.LPStr)] string pathname, MDBX_env_flags flags, ushort mode);
 

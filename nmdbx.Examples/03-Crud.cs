@@ -10,15 +10,15 @@ internal static class Crud
 {
     public static void Run()
     {
-        using var env = Open(NewPath("03-crud"));
+        using var env = EnvOpen(NewPath("03-crud"));
         using var txn = env.StartWrite();
-        var table = txn.OpenDbi();
+        var table = txn.OpenMap();
 
         // Inserting a unique key.
         txn.Insert(table, "key", "value1"u8);
 
         // Inserting the same key again fails with MDBX_KEYEXIST.
-        Expect(MDBX_error.MDBX_KEYEXIST, () => txn.Insert(table, "key", "value2"u8));
+        Expect<KeyExistsException>(() => txn.Insert(table, "key", "value2"u8));
         Console.WriteLine("insert duplicate -> MDBX_KEYEXIST as expected");
 
         // TryInsert does not throw.
@@ -27,20 +27,20 @@ internal static class Crud
 
         // Insert or overwrite.
         txn.Upsert(table, "key", "value2"u8);
-        Console.WriteLine($"after upsert: {Text(txn.Get(table, "key"))}");
+        Console.WriteLine($"after upsert: {txn.Get(table, "key").AsString()}");
 
         // Update only an existing key.
         txn.Update(table, "key", "value3"u8);
-        Console.WriteLine($"update existing: {Text(txn.Get(table, "key"))}");
+        Console.WriteLine($"update existing: {txn.Get(table, "key").AsString()}");
 
-        Expect(MDBX_error.MDBX_NOTFOUND, () => txn.Update(table, "absent", "x"u8));
+        Expect<NotFoundException>(() => txn.Update(table, "absent", "x"u8));
         Console.WriteLine("update absent -> MDBX_NOTFOUND as expected");
 
         // Deletion by key.
-        var removed = txn.TryDelete(table, "key");
+        var removed = txn.Erase(table, "key");
         Console.WriteLine($"erase(key) -> removed={(removed ? "true" : "false")}");
 
-        Expect(MDBX_error.MDBX_NOTFOUND, () => _ = txn.Get(table, "key").Length);
+        Expect<NotFoundException>(() => _ = txn.Get(table, "key").Length);
         Console.WriteLine("get(after erase) -> MDBX_NOTFOUND as expected");
 
         txn.Commit();

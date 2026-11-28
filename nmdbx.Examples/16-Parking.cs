@@ -10,26 +10,26 @@ internal static class Parking
 {
     public static void Run()
     {
-        using var env = Open(NewPath("16-parking"));
+        using var env = EnvOpen(NewPath("16-parking"));
 
         using (var txn = env.StartWrite())
         {
-            txn.Insert(txn.OpenDbi(), "key", "v1"u8);
+            txn.Insert(txn.OpenMap(), "key", "v1"u8);
             txn.Commit();
         }
 
         using var rtxn = env.StartRead();
-        var table = rtxn.OpenDbi();
-        Console.WriteLine($"reader before park: {Text(rtxn.Get(table, "key"))}");
+        var table = rtxn.OpenMap();
+        Console.WriteLine($"reader before park: {rtxn.Get(table, "key").AsString()}");
 
         // The parked reader stops holding the snapshot.
-        rtxn.Park();
+        rtxn.ParkReading(false);
 
         // A writer needs its own thread, since this one has an active read-only transaction.
         using (var writer = new Worker(_ =>
                {
                    using var wtxn = env.StartWrite();
-                   wtxn.Upsert(wtxn.OpenDbi(), "key", "v2"u8);
+                   wtxn.Upsert(wtxn.OpenMap(), "key", "v2"u8);
                    wtxn.Commit();
                }))
         {
@@ -39,8 +39,8 @@ internal static class Parking
         Console.WriteLine("writer committed v2 while reader parked");
 
         // The reader continues with its previous snapshot.
-        rtxn.Unpark();
-        Console.WriteLine($"reader after unpark: {Text(rtxn.Get(table, "key"))}");
+        rtxn.UnparkReading();
+        Console.WriteLine($"reader after unpark: {rtxn.Get(table, "key").AsString()}");
 
         Console.WriteLine("ok: parked reader released slot, resumed with unchanged snapshot");
     }

@@ -10,12 +10,12 @@ internal static class PatternReplication
 {
     public static void Run()
     {
-        using var env = Open(NewPath("45-pattern-replication"));
+        using var env = EnvOpen(NewPath("45-pattern-replication"));
 
         // The first round of writing. The values have the format "data|version".
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < 3; ++i)
             {
@@ -30,7 +30,7 @@ internal static class PatternReplication
         // The second round: updates k2 and adds k4.
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
             txn.Upsert(table, "k2", "data|2"u8);
             txn.Insert(table, "k4", "data|2"u8);
             txn.Commit();
@@ -44,12 +44,12 @@ internal static class PatternReplication
     private static int Replicate(Env env, ulong lastSeen)
     {
         using var rtxn = env.StartRead();
-        using var cursor = rtxn.OpenCursor(rtxn.OpenDbi());
+        using var cursor = rtxn.OpenCursor(rtxn.OpenMap());
         var count = 0;
 
-        for (var found = cursor.MoveFirst(out _, out var value); found; found = cursor.MoveNext(out _, out value))
+        for (var found = cursor.ToFirst(out _, out var value); found; found = cursor.ToNext(out _, out value))
         {
-            var text = Text(value);
+            var text = value.AsString();
 
             if (ulong.Parse(text[(text.LastIndexOf('|') + 1)..]) > lastSeen)
             {

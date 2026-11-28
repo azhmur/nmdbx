@@ -15,14 +15,17 @@ internal static class PlatformNotes
 {
     public static void Run()
     {
-        using var env = Open(NewPath("35-platform-notes"));
+        using var env = EnvOpen(NewPath("35-platform-notes"));
 
         // Requests an absurd upper bound, and handles the result carefully.
-        var upper = nint.Size == 8 ? unchecked((nint)8_000_000_000_000) : nint.MaxValue;
+        var probe = new Geometry
+        {
+            SizeUpper = nint.Size == 8 ? unchecked((nint)(8 * Geometry.TB)) : Geometry.MaximalValue,
+        };
 
         try
         {
-            env.SetGeometry(sizeUpper: upper);
+            env.SetGeometry(probe);
             Console.WriteLine("geometry probe: accepted");
         }
         catch (MdbxException ex)

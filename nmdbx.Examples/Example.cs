@@ -6,15 +6,6 @@ namespace libmdbx.Examples;
 /// <summary>Common helpers of the examples.</summary>
 internal static class Example
 {
-    /// <summary>The options of the C++ <c>operate_parameters</c> which aren't set by <see cref="Env.DefaultOpenFlags"/>.</summary>
-    public const MDBX_env_flags HalfSynchronous = Env.DefaultOpenFlags | MDBX_env_flags.MDBX_NOMETASYNC;
-
-    public const MDBX_env_flags Lazy = Env.DefaultOpenFlags | MDBX_env_flags.MDBX_SAFE_NOSYNC;
-
-    public const nint KiB = 1024;
-
-    public const nint MiB = 1024 * KiB;
-
     /// <summary>Returns the path of the database of an example in the temporary directory.</summary>
     public static string PathOf(string name) => Path.Combine(Path.GetTempPath(), $"mdbx-{name}.mdbx");
 
@@ -27,30 +18,26 @@ internal static class Example
     }
 
     /// <summary>
-    /// Opens (creating if needed) the environment, allowing enough named tables for all the examples.
+    /// Opens (creating if needed) the environment, allowing enough named maps for all the examples.
+    /// Same as <c>example::env_open()</c> of the C++ examples.
     /// </summary>
-    /// <param name="configure">Is called before opening, e.g. to set the geometry.</param>
-    public static Env Open(string path, MDBX_env_flags flags = Env.DefaultOpenFlags, Action<Env>? configure = null)
-    {
-        var env = new Env();
+    public static Env EnvOpen(string path, OperateParameters? parameters = null)
+        => EnvOpen(path, new Geometry(), parameters);
 
-        try
+    /// <inheritdoc cref="EnvOpen(string, OperateParameters?)"/>
+    public static Env EnvOpen(string path, Geometry geometry, OperateParameters? parameters = null)
+    {
+        parameters ??= new OperateParameters();
+
+        if (parameters.MaxMaps == 0)
         {
-            env.SetOption(MDBX_option.MDBX_opt_max_db, 64);
-            configure?.Invoke(env);
-            env.Open(path, flags);
-            return env;
+            parameters.MaxMaps = 64;
         }
-        catch
-        {
-            env.Dispose();
-            throw;
-        }
+
+        return new Env(path, new CreateParameters().SetGeometry(geometry), parameters);
     }
 
     public static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
-
-    public static string Text(ReadOnlySpan<byte> bytes) => Encoding.UTF8.GetString(bytes);
 
     public static void Check(bool condition, string failure)
     {
@@ -60,19 +47,20 @@ internal static class Example
         }
     }
 
-    /// <summary>Checks that the action fails with the given error of libmdbx, and returns the exception.</summary>
-    public static MdbxException Expect(MDBX_error error, Action action)
+    /// <summary>Checks that the action throws the given exception of libmdbx, and returns it.</summary>
+    public static TException Expect<TException>(Action action)
+        where TException : MdbxException
     {
         try
         {
             action();
         }
-        catch (MdbxException ex) when (ex.Error == error)
+        catch (TException ex)
         {
             return ex;
         }
 
-        throw new InvalidOperationException($"FAIL: {error} was expected");
+        throw new InvalidOperationException($"FAIL: {typeof(TException).Name} was expected");
     }
 
     /// <summary>Runs the example in a child process, passing it the arguments, and returns the exit code.</summary>

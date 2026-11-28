@@ -10,11 +10,11 @@ internal static class PatternFullScan
 {
     public static void Run()
     {
-        using var env = Open(NewPath("44-pattern-full-scan"));
+        using var env = EnvOpen(NewPath("44-pattern-full-scan"));
 
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < 1000; ++i)
             {
@@ -25,12 +25,12 @@ internal static class PatternFullScan
         }
 
         using var rtxn = env.StartRead();
-        using var cursor = rtxn.OpenCursor(rtxn.OpenDbi());
+        using var cursor = rtxn.OpenCursor(rtxn.OpenMap());
 
         // A full scan with a filter of keys of even length.
         int scanned = 0, matched = 0;
 
-        for (var found = cursor.MoveFirst(out var key, out _); found; found = cursor.MoveNext(out key, out _))
+        for (var found = cursor.ToFirst(out var key, out _); found; found = cursor.ToNext(out key, out _))
         {
             ++scanned;
 

@@ -2,13 +2,13 @@
 using System.Diagnostics;
 using System.Text;
 
-uint dbi = 0;
+MapHandle dbi = default;
 
 Native.mdbx_setup_debug(MDBX_log_level.MDBX_LOG_WARN, MDBX_debug_flags.MDBX_DBG_DONTCHANGE, Native.MDBX_LOGGER_DONTCHANGE);
 
 /*try 
 { 
-    Env.Delete("data", MDBX_env_delete_mode.MDBX_ENV_JUST_DELETE);
+    Env.Remove("data", MDBX_env_delete_mode.MDBX_ENV_JUST_DELETE);
 }
 catch (Exception ex)
 {
@@ -17,14 +17,14 @@ catch (Exception ex)
 
 using (var env = new Env())
 {
-    env.SetOption(MDBX_option.MDBX_opt_max_db, 100);
+    env.SetExtraOption(ExtraRuntimeOption.MaxMaps, 100);
 
     env.Open("data", MDBX_env_flags.MDBX_SAFE_NOSYNC, UnixFileMode.UserWrite | UnixFileMode.UserRead);
 
     using (var txn = new Txn(env, MDBX_txn_flags.MDBX_TXN_READWRITE))
     {
         var dbiName = "test" + Random.Shared.NextInt64();
-        dbi = txn.OpenDbi(dbiName, MDBX_db_flags.MDBX_CREATE);
+        dbi = txn.CreateMap(dbiName);
 
         Console.WriteLine($"{dbi}={dbiName}");
 
@@ -56,7 +56,7 @@ using (var env = new Env())
         }
     }
 
-    //Console.WriteLine(env.GetStats());
+    //Console.WriteLine(env.GetStat());
     //Console.WriteLine(env.GetInfo());
     Console.WriteLine("CPU Time: " + Process.GetCurrentProcess().TotalProcessorTime);
 

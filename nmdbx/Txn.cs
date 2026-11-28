@@ -66,6 +66,12 @@ public sealed class Txn : IDisposable
         Exceptions.ThrowOnError(Native.mdbx_txn_clone(this.handle, ref clone, context));
     }
 
+    /// <summary>
+    /// Starts a read-write transaction nested into this one. Requires an environment opened without
+    /// <see cref="MDBX_env_flags.MDBX_WRITEMAP"/>, see <see cref="OperateParameters.NestedTransactions"/>.
+    /// </summary>
+    public Txn StartNested() => new(this.envHandle, MDBX_txn_flags.MDBX_TXN_READWRITE, this.handle);
+
     public TxnSafeHandle Handle => this.handle;
 
     /// <summary>
@@ -74,48 +80,80 @@ public sealed class Txn : IDisposable
     /// </summary>
     public ulong Id => Native.mdbx_txn_id(this.handle);
 
-    public Cursor OpenCursor(uint dbi) => new(this, dbi);
+    public Cursor OpenCursor(MapHandle map) => new(this, map);
 
-    /// <summary>Opens the table with the given name, or the main (unnamed) one if the name is <c>null</c>, which is the default.</summary>
-    public uint OpenDbi(string? name = null, MDBX_db_flags flags = MDBX_db_flags.MDBX_DB_DEFAULTS)
+    /// <summary>
+    /// Opens an existing map (table) with the given name, or the main (unnamed) one if the name is <c>null</c>,
+    /// which is the default.
+    /// </summary>
+    /// <exception cref="NotFoundException">The map does not exist.</exception>
+    /// <exception cref="IncompatibleOperationException">The map was created with other modes.</exception>
+    public MapHandle OpenMap(string? name = null, KeyMode keyMode = KeyMode.Usual, ValueMode valueMode = ValueMode.Single)
+        => this.OpenMap(name, (MDBX_db_flags)keyMode | (MDBX_db_flags)valueMode);
+
+    /// <summary>Opens an existing map (table) with whatever modes it was created.</summary>
+    public MapHandle OpenMapAccede(string? name) => this.OpenMap(name, MDBX_db_flags.MDBX_DB_ACCEDE);
+
+    /// <summary>Opens the map (table) with the given name, creating it if it does not exist.</summary>
+    public MapHandle CreateMap(string? name, KeyMode keyMode = KeyMode.Usual, ValueMode valueMode = ValueMode.Single)
+        => this.OpenMap(name, MDBX_db_flags.MDBX_CREATE | (MDBX_db_flags)keyMode | (MDBX_db_flags)valueMode);
+
+    /// <summary>Opens the map (table) with the flags of the C API.</summary>
+    public MapHandle OpenMap(string? name, MDBX_db_flags flags)
     {
         Exceptions.ThrowOnError(Native.mdbx_dbi_open(this.handle, name, flags, out var dbi));
 
-        return dbi;
+        return new MapHandle(dbi);
     }
 
-    /// <summary>Renames the named table associated with the given handle. Requires a read-write transaction.</summary>
-    public void RenameDbi(uint dbi, string name)
+    /// <summary>Renames the named map. Requires a read-write transaction.</summary>
+    public void RenameMap(MapHandle map, string newName)
     {
-        Exceptions.ThrowOnError(Native.mdbx_dbi_rename(this.handle, dbi, name));
+        Exceptions.ThrowOnError(Native.mdbx_dbi_rename(this.handle, map.Dbi, newName));
     }
 
-    /// <summary>Empties the table, or deletes it from the environment and closes its handle.</summary>
-    /// <param name="delete"><c>false</c> to only remove all the records, <c>true</c> to delete the table itself.</param>
-    public void DropDbi(uint dbi, bool delete)
+    /// <summary>Deletes the map from the environment and closes its handle.</summary>
+    public void DropMap(MapHandle map)
     {
-        Exceptions.ThrowOnError(Native.mdbx_drop(this.handle, dbi, delete));
+        Exceptions.ThrowOnError(Native.mdbx_drop(this.handle, map.Dbi, true));
     }
 
-    public unsafe ReadOnlySpan<byte> Get(uint dbi, scoped ReadOnlySpan<byte> key)
+    /// <summary>Removes all the records of the map.</summary>
+    public void ClearMap(MapHandle map)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_drop(this.handle, map.Dbi, false));
+    }
+
+    /// <summary>Returns the statistics of the map.</summary>
+    public MDBX_stat GetMapStat(MapHandle map)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_dbi_stat(this.handle, map.Dbi, out var stat, (nuint)Unsafe.SizeOf<MDBX_stat>()));
+
+        return stat;
+    }
+
+    /// <summary>Returns the value of the key.</summary>
+    /// <exception cref="NotFoundException">The key is not found.</exception>
+    public unsafe ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<byte> key)
     {
         fixed (byte *keyPtr = key)
         {
             var keySpan = new MDBX_val(keyPtr, key);
 
-            Exceptions.ThrowOnError(Native.mdbx_get(this.handle, dbi, in keySpan, out var data));
+            Exceptions.ThrowOnError(Native.mdbx_get(this.handle, map.Dbi, in keySpan, out var data));
 
             return data.AsSpan();
         }
     }
 
-    public unsafe bool TryGet(uint dbi, scoped ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
+    /// <summary>Same as <c>Get</c>, but returns false if the key is not found.</summary>
+    public unsafe bool TryGet(MapHandle map, scoped ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
     {
         fixed (byte* keyPtr = key)
         {
             var keySpan = new MDBX_val(keyPtr, key);
 
-            var errorCode = Native.mdbx_get(this.handle, dbi, in keySpan, out var data);
+            var errorCode = Native.mdbx_get(this.handle, map.Dbi, in keySpan, out var data);
 
             if (errorCode == MDBX_error.MDBX_NOTFOUND)
             {
@@ -130,13 +168,13 @@ public sealed class Txn : IDisposable
         }
     }
 
-    public ReadOnlySpan<byte> Get(uint dbi, scoped ReadOnlySpan<char> key) => this.Get(dbi, EncodeKey(key));
+    public ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<char> key) => this.Get(map, EncodeKey(key));
 
-    public bool TryGet(uint dbi, scoped ReadOnlySpan<char> key, out ReadOnlySpan<byte> value)
-        => this.TryGet(dbi, EncodeKey(key), out value);
+    public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, out ReadOnlySpan<byte> value)
+        => this.TryGet(map, EncodeKey(key), out value);
 
     /// <summary>
-    /// Same as <see cref="Get(uint, ReadOnlySpan{byte})"/>, but uses the cache entry of the key to check quickly
+    /// Same as <see cref="Get(MapHandle, ReadOnlySpan{byte})"/>, but uses the cache entry of the key to check quickly
     /// whether the value has changed, instead of a full B-tree search.
     /// </summary>
     /// <param name="entry">
@@ -147,10 +185,11 @@ public sealed class Txn : IDisposable
     /// Whether the entry is used by a single thread only, which allows a faster code path.
     /// Sharing the entry between threads requires <see cref="MDBX_env_flags.MDBX_NOSTICKYTHREADS"/>.
     /// </param>
-    /// <exception cref="ApplicationException">The key is not found or another error occurred.</exception>
-    public ReadOnlySpan<byte> CacheGet(uint dbi, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry, bool singleThreaded = false)
+    /// <exception cref="NotFoundException">The key is not found.</exception>
+    public ReadOnlySpan<byte> GetCached(MapHandle map, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
+        bool singleThreaded = false)
     {
-        var result = this.CacheGetCore(dbi, key, ref entry, singleThreaded, out var data);
+        var result = this.GetCachedCore(map, key, ref entry, singleThreaded, out var data);
 
         Exceptions.ThrowOnError(result.errcode);
 
@@ -158,14 +197,14 @@ public sealed class Txn : IDisposable
     }
 
     /// <summary>
-    /// Same as <see cref="TryGet(uint, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>, but uses the cache entry of the key.
-    /// See <see cref="CacheGet"/> for details.
+    /// Same as <see cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>, but uses the cache entry
+    /// of the key. See <see cref="GetCached"/> for details.
     /// </summary>
     /// <param name="status">How the cache entry was used to get the result.</param>
-    public bool TryCacheGet(uint dbi, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
+    public bool TryGetCached(MapHandle map, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
         out ReadOnlySpan<byte> value, out MDBX_cache_status status, bool singleThreaded = false)
     {
-        var result = this.CacheGetCore(dbi, key, ref entry, singleThreaded, out var data);
+        var result = this.GetCachedCore(map, key, ref entry, singleThreaded, out var data);
 
         status = result.status;
 
@@ -181,28 +220,28 @@ public sealed class Txn : IDisposable
         return true;
     }
 
-    public ReadOnlySpan<byte> CacheGet(uint dbi, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
+    public ReadOnlySpan<byte> GetCached(MapHandle map, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
         bool singleThreaded = false)
-        => this.CacheGet(dbi, EncodeKey(key), ref entry, singleThreaded);
+        => this.GetCached(map, EncodeKey(key), ref entry, singleThreaded);
 
-    public bool TryCacheGet(uint dbi, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
+    public bool TryGetCached(MapHandle map, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
         out ReadOnlySpan<byte> value, out MDBX_cache_status status, bool singleThreaded = false)
-        => this.TryCacheGet(dbi, EncodeKey(key), ref entry, out value, out status, singleThreaded);
+        => this.TryGetCached(map, EncodeKey(key), ref entry, out value, out status, singleThreaded);
 
-    private unsafe MDBX_cache_result CacheGetCore(uint dbi, scoped ReadOnlySpan<byte> key, ref MDBX_cache_entry entry,
-        bool singleThreaded, out MDBX_val data)
+    private unsafe MDBX_cache_result GetCachedCore(MapHandle map, scoped ReadOnlySpan<byte> key,
+        ref MDBX_cache_entry entry, bool singleThreaded, out MDBX_val data)
     {
         fixed (byte* keyPtr = key)
         {
             var keySpan = new MDBX_val(keyPtr, key);
 
             return singleThreaded
-                ? Native.mdbx_cache_get_SingleThreaded(this.handle, dbi, in keySpan, out data, ref entry)
-                : Native.mdbx_cache_get(this.handle, dbi, in keySpan, out data, ref entry);
+                ? Native.mdbx_cache_get_SingleThreaded(this.handle, map.Dbi, in keySpan, out data, ref entry)
+                : Native.mdbx_cache_get(this.handle, map.Dbi, in keySpan, out data, ref entry);
         }
     }
 
-    public unsafe void Put(uint dbi, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+    public unsafe void Put(MapHandle map, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
     {
         fixed (byte* keyPtr = key)
         fixed (byte* valPtr = value)
@@ -210,50 +249,48 @@ public sealed class Txn : IDisposable
             var keySpan = new MDBX_val(keyPtr, key);
             var valSpan = new MDBX_val(valPtr, value);
 
-            Exceptions.ThrowOnError(Native.mdbx_put(this.handle, dbi, in keySpan, in valSpan, flags));
+            Exceptions.ThrowOnError(Native.mdbx_put(this.handle, map.Dbi, in keySpan, in valSpan, flags));
         }
     }
 
-    public void Put(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
-        => this.Put(dbi, EncodeKey(key), value, flags);
+    public void Put(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(map, EncodeKey(key), value, flags);
 
     /// <summary>
     /// Inserts a new key with the value, without overwriting. Same as <c>Put</c> with
     /// <see cref="MDBX_put_flags.MDBX_NOOVERWRITE"/>.
     /// </summary>
-    /// <exception cref="ApplicationException">The key already exists or another error occurred.</exception>
-    public void Insert(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
-        => this.Put(dbi, key, value, MDBX_put_flags.MDBX_NOOVERWRITE);
+    /// <exception cref="KeyExistsException">The key already exists.</exception>
+    public void Insert(MapHandle map, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
+        => this.Put(map, key, value, MDBX_put_flags.MDBX_NOOVERWRITE);
 
-    public void Insert(uint dbi, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
-        => this.Insert(dbi, EncodeKey(key), value);
+    public void Insert(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
+        => this.Insert(map, EncodeKey(key), value);
 
     /// <summary>Inserts the value of the key or overwrites the existing one.</summary>
-    public void Upsert(uint dbi, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value) => this.Put(dbi, key, value);
+    public void Upsert(MapHandle map, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value) => this.Put(map, key, value);
 
-    public void Upsert(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
-        => this.Put(dbi, EncodeKey(key), value);
-
-    public void Upsert(uint dbi, ulong key, ReadOnlySpan<byte> value) => this.Put(dbi, key, value);
+    public void Upsert(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
+        => this.Put(map, EncodeKey(key), value);
 
     /// <summary>Overwrites the value of an existing key.</summary>
-    /// <exception cref="MdbxException">The key is not found or another error occurred.</exception>
-    public void Update(uint dbi, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
-        => this.Put(dbi, key, value, MDBX_put_flags.MDBX_CURRENT);
+    /// <exception cref="NotFoundException">The key is not found.</exception>
+    public void Update(MapHandle map, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
+        => this.Put(map, key, value, MDBX_put_flags.MDBX_CURRENT);
 
-    public void Update(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
-        => this.Update(dbi, EncodeKey(key), value);
+    public void Update(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
+        => this.Update(map, EncodeKey(key), value);
 
-    /// <summary>Appends a key which is greater than all the keys of the table, which is faster than inserting.</summary>
-    public void Append(uint dbi, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
-        => this.Put(dbi, key, value, MDBX_put_flags.MDBX_APPEND);
+    /// <summary>Appends a key which is greater than all the keys of the map, which is faster than inserting.</summary>
+    public void Append(MapHandle map, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
+        => this.Put(map, key, value, MDBX_put_flags.MDBX_APPEND);
 
-    public void Append(uint dbi, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
-        => this.Append(dbi, EncodeKey(key), value);
+    public void Append(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
+        => this.Append(map, EncodeKey(key), value);
 
     /// <summary>Same as <c>Insert</c>, but doesn't fail if the key already exists.</summary>
     /// <returns>false if the key already exists.</returns>
-    public unsafe bool TryInsert(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
+    public unsafe bool TryInsert(MapHandle map, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
     {
         fixed (byte* keyPtr = key)
         fixed (byte* valPtr = value)
@@ -261,7 +298,7 @@ public sealed class Txn : IDisposable
             var keySpan = new MDBX_val(keyPtr, key);
             var valSpan = new MDBX_val(valPtr, value);
 
-            var errorCode = Native.mdbx_put(this.handle, dbi, in keySpan, in valSpan, MDBX_put_flags.MDBX_NOOVERWRITE);
+            var errorCode = Native.mdbx_put(this.handle, map.Dbi, in keySpan, in valSpan, MDBX_put_flags.MDBX_NOOVERWRITE);
 
             if (errorCode == MDBX_error.MDBX_KEYEXIST)
             {
@@ -273,36 +310,47 @@ public sealed class Txn : IDisposable
         }
     }
 
-    public bool TryInsert(uint dbi, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
-        => this.TryInsert(dbi, EncodeKey(key), value);
+    public bool TryInsert(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
+        => this.TryInsert(map, EncodeKey(key), value);
 
-    /// <summary>Same as <c>Delete</c>, but doesn't fail if the key is not found.</summary>
+    /// <summary>Deletes the key and all of its values.</summary>
     /// <returns>false if the key is not found.</returns>
-    public unsafe bool TryDelete(uint dbi, scoped ReadOnlySpan<byte> key)
+    public unsafe bool Erase(MapHandle map, scoped ReadOnlySpan<byte> key)
     {
         fixed (byte* keyPtr = key)
         {
             var keySpan = new MDBX_val(keyPtr, key);
 
-            var errorCode = Native.mdbx_del(this.handle, dbi, in keySpan, 0);
-
-            if (errorCode == MDBX_error.MDBX_NOTFOUND)
-            {
-                return false;
-            }
-
-            Exceptions.ThrowOnError(errorCode);
-            return true;
+            return EraseResult(Native.mdbx_del(this.handle, map.Dbi, in keySpan, 0));
         }
     }
 
-    public bool TryDelete(uint dbi, scoped ReadOnlySpan<char> key) => this.TryDelete(dbi, EncodeKey(key));
+    /// <summary>Deletes the key/value pair.</summary>
+    /// <returns>false if the pair is not found.</returns>
+    public unsafe bool Erase(MapHandle map, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
+    {
+        fixed (byte* keyPtr = key)
+        fixed (byte* valuePtr = value)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var valueSpan = new MDBX_val(valuePtr, value);
+
+            return EraseResult(Native.mdbx_del(this.handle, map.Dbi, in keySpan, in valueSpan));
+        }
+    }
+
+    public bool Erase(MapHandle map, scoped ReadOnlySpan<char> key) => this.Erase(map, EncodeKey(key));
+
+    public bool Erase(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
+        => this.Erase(map, EncodeKey(key), value);
 
     /// <summary>
     /// Parks a read-only transaction, so it doesn't prevent writers from reusing the space while it is idle.
     /// </summary>
-    /// <param name="autoUnpark">Whether the transaction may be used again without calling <see cref="Unpark"/>.</param>
-    public void Park(bool autoUnpark = false)
+    /// <param name="autoUnpark">
+    /// Whether the transaction may be used again without calling <see cref="UnparkReading"/>.
+    /// </param>
+    public void ParkReading(bool autoUnpark = true)
     {
         Exceptions.ThrowOnError(Native.mdbx_txn_park(this.handle, autoUnpark));
     }
@@ -312,7 +360,7 @@ public sealed class Txn : IDisposable
     /// Whether to restart the transaction on a new snapshot if a writer has reclaimed the parked one.
     /// </param>
     /// <returns>true if the transaction was restarted.</returns>
-    public bool Unpark(bool restartIfOusted = true)
+    public bool UnparkReading(bool restartIfOusted = true)
     {
         var errorCode = Native.mdbx_txn_unpark(this.handle, restartIfOusted);
 
@@ -325,45 +373,8 @@ public sealed class Txn : IDisposable
         return false;
     }
 
-    /// <summary>Returns the statistics of the table.</summary>
-    public MDBX_stat GetStats(uint dbi)
-    {
-        Exceptions.ThrowOnError(Native.mdbx_dbi_stat(this.handle, dbi, out var stat, (nuint)Unsafe.SizeOf<MDBX_stat>()));
-
-        return stat;
-    }
-
-    /// <summary>Deletes the key and all of its values.</summary>
-    public unsafe void Delete(uint dbi, scoped ReadOnlySpan<byte> key)
-    {
-        fixed (byte* keyPtr = key)
-        {
-            var keySpan = new MDBX_val(keyPtr, key);
-
-            Exceptions.ThrowOnError(Native.mdbx_del(this.handle, dbi, in keySpan, 0));
-        }
-    }
-
-    /// <summary>Deletes the key/value pair, if present.</summary>
-    public unsafe void Delete(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
-    {
-        fixed (byte* keyPtr = key)
-        fixed (byte* valuePtr = value)
-        {
-            var keySpan = new MDBX_val(keyPtr, key);
-            var valueSpan = new MDBX_val(valuePtr, value);
-
-            Exceptions.ThrowOnError(Native.mdbx_del(this.handle, dbi, in keySpan, in valueSpan));
-        }
-    }
-
-    public void Delete(uint dbi, scoped ReadOnlySpan<char> key) => this.Delete(dbi, EncodeKey(key));
-
-    public void Delete(uint dbi, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
-        => this.Delete(dbi, EncodeKey(key), value);
-
     /// <summary>Replaces the value for a key, inserting it if it does not exist.</summary>
-    public unsafe void Replace(uint dbi, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value,
+    public unsafe void Replace(MapHandle map, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value,
         MDBX_put_flags flags = default)
     {
         if ((flags & (MDBX_put_flags.MDBX_CURRENT | MDBX_put_flags.MDBX_NOOVERWRITE)) ==
@@ -372,7 +383,7 @@ public sealed class Txn : IDisposable
             throw new ArgumentException("Selecting a duplicate value requires an old-value argument.", nameof(flags));
         }
 
-        var oldValueLength = this.TryGet(dbi, key, out var oldValue) ? oldValue.Length : 0;
+        var oldValueLength = this.TryGet(map, key, out var oldValue) ? oldValue.Length : 0;
         var oldValueBuffer = new byte[Math.Max(oldValueLength, 1)];
 
         fixed (byte* keyPtr = key)
@@ -383,54 +394,59 @@ public sealed class Txn : IDisposable
             var valueSpan = new MDBX_val(valuePtr, value);
             var oldValueSpan = new MDBX_val(oldValuePtr, (nuint)oldValueBuffer.Length);
 
-            Exceptions.ThrowOnError(Native.mdbx_replace(this.handle, dbi, in keySpan, in valueSpan, ref oldValueSpan, flags));
+            Exceptions.ThrowOnError(Native.mdbx_replace(this.handle, map.Dbi, in keySpan, in valueSpan, ref oldValueSpan, flags));
         }
     }
 
-    public void Replace(uint dbi, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value,
+    public void Replace(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value,
         MDBX_put_flags flags = default)
-        => this.Replace(dbi, EncodeKey(key), value, flags);
+        => this.Replace(map, EncodeKey(key), value, flags);
 
-    // Overloads for integer keys of tables with MDBX_INTEGERKEY, which are stored in the native byte order.
+    // Overloads for integer keys of maps with KeyMode.Ordinal, which are stored in the native byte order.
 
-    public ReadOnlySpan<byte> Get(uint dbi, uint key) => this.Get(dbi, IntegerKey.AsBytes(in key));
+    public ReadOnlySpan<byte> Get(MapHandle map, uint key) => this.Get(map, IntegerKey.AsBytes(in key));
 
-    public ReadOnlySpan<byte> Get(uint dbi, ulong key) => this.Get(dbi, IntegerKey.AsBytes(in key));
+    public ReadOnlySpan<byte> Get(MapHandle map, ulong key) => this.Get(map, IntegerKey.AsBytes(in key));
 
-    public bool TryGet(uint dbi, uint key, out ReadOnlySpan<byte> value)
-        => this.TryGet(dbi, IntegerKey.AsBytes(in key), out value);
+    public bool TryGet(MapHandle map, uint key, out ReadOnlySpan<byte> value)
+        => this.TryGet(map, IntegerKey.AsBytes(in key), out value);
 
-    public bool TryGet(uint dbi, ulong key, out ReadOnlySpan<byte> value)
-        => this.TryGet(dbi, IntegerKey.AsBytes(in key), out value);
+    public bool TryGet(MapHandle map, ulong key, out ReadOnlySpan<byte> value)
+        => this.TryGet(map, IntegerKey.AsBytes(in key), out value);
 
-    public void Put(uint dbi, uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
-        => this.Put(dbi, IntegerKey.AsBytes(in key), value, flags);
+    public void Put(MapHandle map, uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(map, IntegerKey.AsBytes(in key), value, flags);
 
-    public void Put(uint dbi, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
-        => this.Put(dbi, IntegerKey.AsBytes(in key), value, flags);
+    public void Put(MapHandle map, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Put(map, IntegerKey.AsBytes(in key), value, flags);
 
-    public void Insert(uint dbi, uint key, scoped ReadOnlySpan<byte> value)
-        => this.Insert(dbi, IntegerKey.AsBytes(in key), value);
+    public void Insert(MapHandle map, uint key, scoped ReadOnlySpan<byte> value)
+        => this.Insert(map, IntegerKey.AsBytes(in key), value);
 
-    public void Insert(uint dbi, ulong key, scoped ReadOnlySpan<byte> value)
-        => this.Insert(dbi, IntegerKey.AsBytes(in key), value);
+    public void Insert(MapHandle map, ulong key, scoped ReadOnlySpan<byte> value)
+        => this.Insert(map, IntegerKey.AsBytes(in key), value);
 
-    public void Delete(uint dbi, uint key)=> this.Delete(dbi, IntegerKey.AsBytes(in key));
+    public void Upsert(MapHandle map, uint key, ReadOnlySpan<byte> value) => this.Put(map, key, value);
 
-    public void Delete(uint dbi, ulong key) => this.Delete(dbi, IntegerKey.AsBytes(in key));
+    public void Upsert(MapHandle map, ulong key, ReadOnlySpan<byte> value) => this.Put(map, key, value);
 
-    public void Delete(uint dbi, uint key, ReadOnlySpan<byte> value)
-        => this.Delete(dbi, IntegerKey.AsBytes(in key), value);
+    public bool Erase(MapHandle map, uint key) => this.Erase(map, IntegerKey.AsBytes(in key));
 
-    public void Delete(uint dbi, ulong key, ReadOnlySpan<byte> value)
-        => this.Delete(dbi, IntegerKey.AsBytes(in key), value);
+    public bool Erase(MapHandle map, ulong key) => this.Erase(map, IntegerKey.AsBytes(in key));
 
-    public void Replace(uint dbi, uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
-        => this.Replace(dbi, IntegerKey.AsBytes(in key), value, flags);
+    public bool Erase(MapHandle map, uint key, ReadOnlySpan<byte> value)
+        => this.Erase(map, IntegerKey.AsBytes(in key), value);
 
-    public void Replace(uint dbi, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
-        => this.Replace(dbi, IntegerKey.AsBytes(in key), value, flags);
+    public bool Erase(MapHandle map, ulong key, ReadOnlySpan<byte> value)
+        => this.Erase(map, IntegerKey.AsBytes(in key), value);
 
+    public void Replace(MapHandle map, uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Replace(map, IntegerKey.AsBytes(in key), value, flags);
+
+    public void Replace(MapHandle map, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
+        => this.Replace(map, IntegerKey.AsBytes(in key), value, flags);
+
+    /// <summary>Commits the transaction.</summary>
     public void Commit()
     {
         this.CompleteCommit(Native.mdbx_txn_commit_ex(this.handle, 0));
@@ -440,6 +456,35 @@ public sealed class Txn : IDisposable
     public void Commit(out MDBX_commit_latency latency)
     {
         this.CompleteCommit(Native.mdbx_txn_commit_ex(this.handle, out latency));
+    }
+
+    /// <summary>Commits the transaction and returns latencies of the commit stages.</summary>
+    public MDBX_commit_latency CommitGetLatency()
+    {
+        this.Commit(out var latency);
+
+        return latency;
+    }
+
+    /// <summary>
+    /// Discards the changes and ends the transaction. Unlike <see cref="Dispose"/>, reports the errors.
+    /// </summary>
+    public void Abort()
+    {
+        if (this.handle.IsClosed || this.handle.IsInvalid)
+        {
+            throw new ObjectDisposedException(nameof(Txn));
+        }
+
+        var errorCode = Native.mdbx_txn_abort(this.handle.DangerousGetHandle());
+
+        // Same as for commit, the transaction is ended unless it is called from a wrong thread.
+        if (errorCode != MDBX_error.MDBX_THREAD_MISMATCH)
+        {
+            this.handle.SetHandleAsInvalid();
+        }
+
+        Exceptions.ThrowOnError(errorCode);
     }
 
     private void CompleteCommit(MDBX_error result)
@@ -454,9 +499,21 @@ public sealed class Txn : IDisposable
         Exceptions.ThrowOnError(result);
     }
 
+    /// <summary>Aborts the transaction, unless it is already committed or aborted.</summary>
     public void Dispose()
     {
         this.handle.Dispose();
+    }
+
+    private static bool EraseResult(MDBX_error errorCode)
+    {
+        if (errorCode == MDBX_error.MDBX_NOTFOUND)
+        {
+            return false;
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+        return true;
     }
 
     private static byte[] EncodeKey(scoped ReadOnlySpan<char> key)
@@ -476,13 +533,6 @@ public sealed class Txn : IDisposable
         Exceptions.ThrowOnError(Native.mdbx_txn_info(this.handle, out var info, scanReadersTable));
 
         return info;
-    }
-
-    public MDBX_stat GetStats()
-    {
-        Exceptions.ThrowOnError(Native.mdbx_env_stat_ex(EnvSafeHandle.Zero, this.handle, out var stat, (nuint)Unsafe.SizeOf<MDBX_stat>()));
-
-        return stat;
     }
 
     public void EnumerateTables(Native.MDBX_table_enum_func callback, nint context)

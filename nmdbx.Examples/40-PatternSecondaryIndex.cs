@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using static libmdbx.Examples.Example;
 
@@ -12,32 +11,29 @@ internal static class PatternSecondaryIndex
 {
     public static void Run()
     {
-        using var env = Open(NewPath("40-pattern-secondary-index"));
+        using var env = EnvOpen(NewPath("40-pattern-secondary-index"));
 
         using (var txn = env.StartWrite())
         {
             // The main table: id - name and role.
-            var users = txn.OpenDbi("users", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_INTEGERKEY);
+            var users = txn.CreateMap("users", KeyMode.Ordinal, ValueMode.Single);
             // The index: role - list of ids.
-            var byRole = txn.OpenDbi("by_role", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
+            var byRole = txn.CreateMap("by_role", KeyMode.Usual, ValueMode.Multi);
 
             (ulong Id, string Name, string Role)[] records =
                 [(1, "alice", "admin"), (2, "bob", "dev"), (3, "carol", "admin")];
 
             foreach (var (id, name, role) in records)
             {
-                var packed = new byte[sizeof(ulong)];
-                BinaryPrimitives.WriteUInt64LittleEndian(packed, id);
-
                 txn.Upsert(users, id, Bytes($"{name}|{role}"));
-                txn.Upsert(byRole, role, packed);
+                txn.Upsert(byRole, role, BitConverter.GetBytes(id));
             }
 
             txn.Commit();
         }
 
         using var rtxn = env.StartRead();
-        var index = rtxn.OpenDbi("by_role", MDBX_db_flags.MDBX_DUPSORT);
+        var index = rtxn.OpenMap("by_role", KeyMode.Usual, ValueMode.Multi);
         using var cursor = rtxn.OpenCursor(index);
         var admins = new StringBuilder();
 
@@ -45,7 +41,7 @@ internal static class PatternSecondaryIndex
              found;
              found = cursor.ToCurrentNextMulti(out _, out value))
         {
-            admins.Append(BinaryPrimitives.ReadUInt64LittleEndian(value)).Append(' ');
+            admins.Append(value.AsUInt64()).Append(' ');
         }
 
         Console.WriteLine($"users with role=admin: {admins}");

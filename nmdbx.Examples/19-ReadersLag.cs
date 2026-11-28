@@ -10,7 +10,7 @@ internal static class ReadersLag
 {
     public static void Run()
     {
-        using var env = Open(NewPath("19-readers-lag"));
+        using var env = EnvOpen(NewPath("19-readers-lag"));
 
         // A few commits before the snapshot is taken.
         for (var i = 0; i < 3; ++i)
@@ -22,7 +22,7 @@ internal static class ReadersLag
         using var reader = new Worker(self =>
         {
             using var rtxn = env.StartRead();
-            _ = rtxn.Get(rtxn.OpenDbi(), "k2");
+            _ = rtxn.Get(rtxn.OpenMap(), "k2");
             self.Signal(1);
             self.WaitFor(2);
         });
@@ -50,7 +50,7 @@ internal static class ReadersLag
     private static void Commit(Env env, int i)
     {
         using var txn = env.StartWrite();
-        txn.Insert(txn.OpenDbi(), $"k{i}", "v"u8);
+        txn.Insert(txn.OpenMap(), $"k{i}", "v"u8);
         txn.Commit();
     }
 }

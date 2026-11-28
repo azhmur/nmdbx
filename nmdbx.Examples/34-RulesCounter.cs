@@ -11,14 +11,14 @@ internal static class RulesCounter
     public static void Run()
     {
         // A small geometry, to hit MDBX_MAP_FULL soon.
-        const nint size = 256 * KiB;
-        using var env = Open(NewPath("34-rules-counter"),
-            configure: env => env.SetGeometry(sizeLower: size, sizeNow: size, sizeUpper: size));
+        var geo = new Geometry { SizeLower = 256 * 1024, SizeNow = 256 * 1024, SizeUpper = 256 * 1024 };
+        using var env = new Env(NewPath("34-rules-counter"), new CreateParameters().SetGeometry(geo),
+            new OperateParameters());
 
         // A small fill, so the reader has something to hold.
         using (var txn = env.StartWrite())
         {
-            txn.Insert(txn.OpenDbi(), "k0", "seed"u8);
+            txn.Insert(txn.OpenMap(), "k0", "seed"u8);
             txn.Commit();
         }
 
@@ -26,7 +26,7 @@ internal static class RulesCounter
         using (var holder = new Worker(self =>
                {
                    using var rtxn = env.StartRead();
-                   _ = rtxn.Get(rtxn.OpenDbi(), "k0");
+                   _ = rtxn.Get(rtxn.OpenMap(), "k0");
                    self.Signal(1);
                    self.WaitFor(2);
                }))
@@ -37,7 +37,7 @@ internal static class RulesCounter
             try
             {
                 using var txn = env.StartWrite();
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
                 var value = Bytes(new string('x', 1024));
 
                 for (var written = 0; ; ++written)
@@ -45,7 +45,7 @@ internal static class RulesCounter
                     txn.Insert(table, $"w{written}", value);
                 }
             }
-            catch (MdbxException ex) when (ex.Error == MDBX_error.MDBX_MAP_FULL)
+            catch (DbFullException)
             {
                 // The diagnosis: the readers and their lag.
                 foreach (var reader in env.EnumerateReaders())
@@ -61,7 +61,7 @@ internal static class RulesCounter
 
         using (var txn = env.StartWrite())
         {
-            txn.Insert(txn.OpenDbi(), "after-release", "ok"u8);
+            txn.Insert(txn.OpenMap(), "after-release", "ok"u8);
             txn.Commit();
         }
 
@@ -70,12 +70,11 @@ internal static class RulesCounter
         // Using a transaction from another thread.
         using (var rtxn = env.StartRead())
         {
-            var table = rtxn.OpenDbi();
+            var table = rtxn.OpenMap();
 
             using var foreign = new Worker(_ =>
             {
-                var rejection = Expect(MDBX_error.MDBX_THREAD_MISMATCH,
-                    () => rtxn.Get(table, "after-release"));
+                var rejection = Expect<ThreadMismatchException>(() => rtxn.Get(table, "after-release"));
 
                 Console.WriteLine($"thread misuse rejected: {rejection.Message}");
             });

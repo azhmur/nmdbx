@@ -11,11 +11,11 @@ internal static class DupsortDelete
 {
     public static void Run()
     {
-        using var env = Open(NewPath("06-dupsort-delete"));
+        using var env = EnvOpen(NewPath("06-dupsort-delete"));
 
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi("multi", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
+            var table = txn.CreateMap("multi", KeyMode.Usual, ValueMode.Multi);
 
             foreach (var key in (string[])["alpha", "target", "omega"])
             {
@@ -30,7 +30,7 @@ internal static class DupsortDelete
         }
 
         using var wtxn = env.StartWrite();
-        var multi = wtxn.OpenDbi("multi", MDBX_db_flags.MDBX_DUPSORT);
+        var multi = wtxn.OpenMap("multi", KeyMode.Usual, ValueMode.Multi);
 
         Dump(wtxn, multi, "values before delete (target):", "target");
 
@@ -49,10 +49,11 @@ internal static class DupsortDelete
 
             for (; found; found = iterator.ToCurrentNextMulti(out key, out value))
             {
-                if (remover.ToExactKeyValueEqual(key, value, out _, out _))
+                remover.ToExactKeyValueEqual(key, value, out _, out _);
+
+                // Deletes the current value only.
+                if (remover.Erase(false))
                 {
-                    // Deletes the current value only.
-                    remover.Delete();
                     ++deleted;
                 }
             }
@@ -66,7 +67,7 @@ internal static class DupsortDelete
         Console.WriteLine("ok: safe-delete with two cursors");
     }
 
-    private static void Dump(Txn txn, uint table, string label, string searchKey)
+    private static void Dump(Txn txn, MapHandle table, string label, string searchKey)
     {
         var line = new StringBuilder(label);
         using var cursor = txn.OpenCursor(table);
@@ -75,7 +76,7 @@ internal static class DupsortDelete
              found;
              found = cursor.ToCurrentNextMulti(out _, out value))
         {
-            line.Append(Text(value)).Append(' ');
+            line.Append(value.AsString()).Append(' ');
         }
 
         Console.WriteLine(line);

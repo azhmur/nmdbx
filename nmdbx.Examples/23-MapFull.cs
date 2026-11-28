@@ -8,13 +8,14 @@ namespace libmdbx.Examples;
 /// </summary>
 internal static class MapFull
 {
-    private const nint Initial = 512 * KiB;
-    private const nint Bigger = 8 * MiB;
-
     public static void Run()
     {
         var path = NewPath("23-map-full");
-        var env = OpenWithUpperBound(path, Initial);
+
+        // A rigid geometry: the upper bound == the current size, only 512 KB.
+        var geo = new Geometry { SizeLower = 512 * 1024, SizeNow = 512 * 1024, SizeUpper = 512 * 1024 };
+
+        var env = new Env(path, new CreateParameters().SetGeometry(geo), new OperateParameters());
 
         try
         {
@@ -24,7 +25,7 @@ internal static class MapFull
             try
             {
                 using var txn = env.StartWrite();
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
 
                 while (true)
                 {
@@ -32,27 +33,32 @@ internal static class MapFull
                     ++inserted;
                 }
             }
-            catch (MdbxException ex) when (ex.Error == MDBX_error.MDBX_MAP_FULL)
+            catch (DbFullException)
             {
                 Console.WriteLine($"MDBX_MAP_FULL after {inserted} inserts");
             }
 
+            // The upper bound is increased, and the inserts continue from the same point.
+            var bigger = new Geometry { SizeUpper = 8 * 1024 * 1024 };
+
             try
             {
-                env.SetGeometry(sizeUpper: Bigger);
+                env.SetGeometry(bigger);
             }
-            catch (MdbxException ex) when (ex.Error == MDBX_error.MDBX_UNABLE_EXTEND_MAPSIZE)
+            catch (DbUnableExtendException)
             {
                 // The database can't be remapped in place, e.g. on 32-bit Windows, so it is reopened.
+                var reopened = geo with { SizeUpper = bigger.SizeUpper };
+                env.Close();
                 env.Dispose();
-                env = OpenWithUpperBound(path, Bigger);
+                env = new Env(path, new CreateParameters().SetGeometry(reopened), new OperateParameters());
             }
 
             value = Bytes(new string('y', 1024));
 
             using (var txn = env.StartWrite())
             {
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
 
                 for (var i = 0; i < 2000; ++i)
                 {
@@ -70,7 +76,4 @@ internal static class MapFull
             env.Dispose();
         }
     }
-
-    private static Env OpenWithUpperBound(string path, nint upper)
-        => Open(path, configure: env => env.SetGeometry(sizeLower: Initial, sizeNow: Initial, sizeUpper: upper));
 }

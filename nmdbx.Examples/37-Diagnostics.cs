@@ -11,11 +11,11 @@ internal static class Diagnostics
     public static void Run()
     {
         var path = NewPath("37-diagnostics");
-        using var env = Open(path);
+        using var env = EnvOpen(path);
 
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < 100; ++i)
             {
@@ -36,8 +36,8 @@ internal static class Diagnostics
 
         using (var txn = env.StartWrite())
         {
-            txn.Insert(txn.OpenDbi(), "last", "v"u8);
-            txn.Commit(out var latency);
+            txn.Insert(txn.OpenMap(), "last", "v"u8);
+            var latency = txn.CommitGetLatency();
 
             // Measured in 1/65536 fractions of a second.
             Console.WriteLine($"commit latency: whole={latency.whole * 1_000_000UL / 65536} us");

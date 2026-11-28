@@ -10,14 +10,14 @@ internal static class Profiler
 {
     public static void Run()
     {
-        using var env = Open(NewPath("33-profiler"));
+        using var env = EnvOpen(NewPath("33-profiler"));
 
         // A load of insertions and deletions gives work to the garbage collector.
         for (var round = 0; round < 5; ++round)
         {
             using (var txn = env.StartWrite())
             {
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
 
                 for (var i = 0; i < 500; ++i)
                 {
@@ -29,11 +29,11 @@ internal static class Profiler
 
             using (var txn = env.StartWrite())
             {
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
 
                 for (var i = 0; i < 500; ++i)
                 {
-                    txn.Delete(table, $"k{round * 1000 + i}");
+                    txn.Erase(table, $"k{round * 1000 + i}");
                 }
 
                 txn.Commit();
@@ -41,8 +41,8 @@ internal static class Profiler
         }
 
         using var last = env.StartWrite();
-        last.Insert(last.OpenDbi(), "last", "v"u8);
-        last.Commit(out var latency);
+        last.Insert(last.OpenMap(), "last", "v"u8);
+        var latency = last.CommitGetLatency();
 
         var gc = latency.gc_prof;
         Console.WriteLine($"gc_prof: wloops={gc.wloops} coalescences={gc.coalescences} flushes={gc.flushes}" +

@@ -23,18 +23,18 @@ internal static class AppendPrefault
 
     private static long Load(bool append)
     {
-        using var env = Open(NewPath("30-append-prefault"));
+        using var env = EnvOpen(NewPath("30-append-prefault"));
 
         if (append)
         {
-            env.SetOption(MDBX_option.MDBX_opt_prefault_write_enable, 1);
+            env.SetExtraOption(ExtraRuntimeOption.PrefaultWriteEnable, 1);
         }
 
         var watch = Stopwatch.StartNew();
 
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < Count; ++i)
             {

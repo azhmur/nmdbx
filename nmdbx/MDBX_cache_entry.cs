@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace libmdbx;
 
-/// <summary>Lightweight transparent cache entry used by <see cref="Txn.CacheGet"/> and <see cref="Txn.TryCacheGet"/>.</summary>
+/// <summary>Lightweight transparent cache entry used by <see cref="Txn.GetCached"/> and <see cref="Txn.TryGetCached"/>.</summary>
 /// <remarks>
 /// The entry preserves the location of a value retrieved from the database, along with the IDs of transactions
 /// which allow checking quickly whether the value has changed since. Each entry corresponds to a single key.

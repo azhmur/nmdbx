@@ -11,14 +11,14 @@ internal static class InvertedIndex
 {
     public static void Run()
     {
-        using var env = Open(NewPath("08-inverted-index"));
+        using var env = EnvOpen(NewPath("08-inverted-index"));
 
         using (var txn = env.StartWrite())
         {
-            var docs = txn.OpenDbi("docs", MDBX_db_flags.MDBX_CREATE);
+            var docs = txn.CreateMap("docs", KeyMode.Usual, ValueMode.Single);
 
             // The index: the key is a word, the values are document IDs.
-            var index = txn.OpenDbi("words", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
+            var index = txn.CreateMap("words", KeyMode.Usual, ValueMode.Multi);
 
             (string Id, string Text)[] entries =
                 [("doc0", "the quick brown fox"), ("doc1", "quick red fox"), ("doc2", "lazy brown dog")];
@@ -38,7 +38,7 @@ internal static class InvertedIndex
         }
 
         using var rtxn = env.StartRead();
-        var words = rtxn.OpenDbi("words", MDBX_db_flags.MDBX_DUPSORT);
+        var words = rtxn.OpenMap("words", KeyMode.Usual, ValueMode.Multi);
         using var cursor = rtxn.OpenCursor(words);
 
         // Prints the list of documents of each word.
@@ -50,7 +50,7 @@ internal static class InvertedIndex
                  found;
                  found = cursor.ToCurrentNextMulti(out _, out id))
             {
-                ids.Append(Text(id)).Append(' ');
+                ids.Append(id.AsString()).Append(' ');
             }
 
             Console.WriteLine($"word[{word}] -> {ids}");

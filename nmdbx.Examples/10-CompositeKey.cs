@@ -12,11 +12,11 @@ internal static class CompositeKey
 {
     public static void Run()
     {
-        using var env = Open(NewPath("10-composite-key"));
+        using var env = EnvOpen(NewPath("10-composite-key"));
 
         using (var txn = env.StartWrite())
         {
-            var main = txn.OpenDbi();
+            var main = txn.OpenMap();
 
             (uint X, uint Y)[] pairs = [(0, 1), (0, 2), (1, 0), (1, 1), (7, 3), (7, 42), (7, 7), (9, 0)];
 
@@ -29,13 +29,13 @@ internal static class CompositeKey
         }
 
         using var rtxn = env.StartRead();
-        var table = rtxn.OpenDbi();
+        var table = rtxn.OpenMap();
         using var cursor = rtxn.OpenCursor(table);
 
         // Full traversal: the keys are sorted by the value of the composite key.
         var all = new StringBuilder();
 
-        for (var found = cursor.MoveFirst(out var key, out _); found; found = cursor.MoveNext(out key, out _))
+        for (var found = cursor.ToFirst(out var key, out _); found; found = cursor.ToNext(out key, out _))
         {
             all.Append(KeyToString(key)).Append(' ');
         }
@@ -47,7 +47,7 @@ internal static class CompositeKey
 
         for (var found = cursor.ToKeyGreaterOrEqual(Pack(7, 0), out var key, out _);
              found && FirstField(key) == 7;
-             found = cursor.MoveNext(out key, out _))
+             found = cursor.ToNext(out key, out _))
         {
             range.Append(KeyToString(key)).Append(' ');
         }

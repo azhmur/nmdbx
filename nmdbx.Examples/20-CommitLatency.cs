@@ -10,7 +10,7 @@ internal static class CommitLatency
 {
     public static void Run()
     {
-        using var env = Open(NewPath("20-commit-latency"));
+        using var env = EnvOpen(NewPath("20-commit-latency"));
 
         const int commits = 100;
         ulong preparation = 0, gc = 0, audit = 0, write = 0, sync = 0, ending = 0, whole = 0;
@@ -18,8 +18,8 @@ internal static class CommitLatency
         for (var i = 0; i < commits; ++i)
         {
             using var txn = env.StartWrite();
-            txn.Insert(txn.OpenDbi(), $"k{i}", "v"u8);
-            txn.Commit(out var latency);
+            txn.Insert(txn.OpenMap(), $"k{i}", "v"u8);
+            var latency = txn.CommitGetLatency();
 
             preparation += latency.preparation;
             gc += latency.gc_wallclock;

@@ -11,18 +11,18 @@ internal static class ErrorHandling
     public static void Run()
     {
         var path = NewPath("17-error-handling");
-        using var env = Open(path);
+        using var env = EnvOpen(path);
 
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             // MDBX_KEYEXIST is expected when inserting an existing key.
             txn.Insert(table, "key", "v1"u8);
-            Report("key_exists", Expect(MDBX_error.MDBX_KEYEXIST, () => txn.Insert(table, "key", "v2"u8)));
+            Report("key_exists", Expect<KeyExistsException>(() => txn.Insert(table, "key", "v2"u8)));
 
             // MDBX_NOTFOUND is expected when reading a missing key.
-            Report("not_found", Expect(MDBX_error.MDBX_NOTFOUND, () => _ = txn.Get(table, "absent").Length));
+            Report("not_found", Expect<NotFoundException>(() => _ = txn.Get(table, "absent").Length));
 
             txn.Commit();
         }
@@ -36,7 +36,7 @@ internal static class ErrorHandling
         {
             try
             {
-                using var busy = Open(path, Env.DefaultOpenFlags | MDBX_env_flags.MDBX_EXCLUSIVE);
+                using var busy = new Env(path, new OperateParameters().Exclusive());
                 Check(false, "exclusive open unexpectedly succeeded");
             }
             catch (MdbxException ex)

@@ -1,4 +1,5 @@
 using System.Text;
+using static libmdbx.Examples.Example;
 
 namespace libmdbx.Examples;
 
@@ -21,43 +22,34 @@ internal static class Cursors
 {
     public static void Run()
     {
-        var path = Path.Combine(Path.GetTempPath(), "mdbx-05-cursors.mdbx");
-
-        // Env.Delete throws if there is nothing to delete.
-        if (File.Exists(path))
-        {
-            Env.Delete(path, MDBX_env_delete_mode.MDBX_ENV_JUST_DELETE);
-        }
-
-        using var env = new Env();
-        env.Open(path);
+        using var env = EnvOpen(NewPath("05-cursors"));
 
         using (var txn = env.StartWrite())
         {
             // Without a name the main (unnamed) table is opened.
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < 10; ++i)
             {
-                txn.Insert(table, $"k{i}", Encoding.UTF8.GetBytes($"v{i}"));
+                txn.Insert(table, $"k{i}", Bytes($"v{i}"));
             }
 
             txn.Commit();
         }
 
         using var rtxn = env.StartRead();
-        var rtable = rtxn.OpenDbi();
+        var rtable = rtxn.OpenMap();
         using var cursor = rtxn.OpenCursor(rtable);
 
         // Forward iteration: FIRST then NEXT until the end.
         var forwardCount = 0;
         var forward = new StringBuilder();
 
-        for (var found = cursor.MoveFirst(out var key, out _);
+        for (var found = cursor.ToFirst(out var key, out _);
              found;
-             found = cursor.MoveNext(out key, out _))
+             found = cursor.ToNext(out key, out _))
         {
-            forward.Append(Text(key)).Append(' ');
+            forward.Append(key.AsString()).Append(' ');
             ++forwardCount;
         }
 
@@ -71,11 +63,11 @@ internal static class Cursors
         var backwardCount = 0;
         var backward = new StringBuilder();
 
-        for (var found = cursor.MoveLast(out var key, out _);
+        for (var found = cursor.ToLast(out var key, out _);
              found;
-             found = cursor.MovePrevious(out key, out _))
+             found = cursor.ToPrevious(out key, out _))
         {
-            backward.Append(Text(key)).Append(' ');
+            backward.Append(key.AsString()).Append(' ');
             ++backwardCount;
         }
 
@@ -87,11 +79,9 @@ internal static class Cursors
     private static void SetRange(Cursor cursor, string searchKey)
     {
         var result = cursor.ToKeyGreaterOrEqual(searchKey, out var key, out _)
-            ? Text(key)
+            ? key.AsString()
             : "<none>";
 
         Console.WriteLine($"set_range({searchKey}) -> {result}");
     }
-
-    private static string Text(ReadOnlySpan<byte> bytes) => Encoding.UTF8.GetString(bytes);
 }

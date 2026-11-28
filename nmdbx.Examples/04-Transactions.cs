@@ -11,12 +11,12 @@ internal static class Transactions
 {
     public static void Run()
     {
-        using var env = Open(NewPath("04-transactions"));
+        using var env = EnvOpen(NewPath("04-transactions"));
 
         // A base record committed by the first transaction.
         using (var txn = env.StartWrite())
         {
-            txn.Insert(txn.OpenDbi(), "key", "v1"u8);
+            txn.Insert(txn.OpenMap(), "key", "v1"u8);
             txn.Commit();
         }
 
@@ -27,11 +27,13 @@ internal static class Transactions
         // A writing transaction overwrites the key, but rolls the change back.
         using (var wtxn = env.StartWrite())
         {
-            wtxn.Upsert(wtxn.OpenDbi(), "key", "v2"u8);
+            wtxn.Upsert(wtxn.OpenMap(), "key", "v2"u8);
 
             // The observer checks the snapshot during the uncommitted write.
             observer.Signal(2);
             observer.WaitFor(3);
+
+            wtxn.Abort();
         }
 
         // The observer checks the snapshot after the abort.
@@ -41,7 +43,7 @@ internal static class Transactions
         // A new writing transaction commits v3.
         using (var wtxn = env.StartWrite())
         {
-            wtxn.Upsert(wtxn.OpenDbi(), "key", "v3"u8);
+            wtxn.Upsert(wtxn.OpenMap(), "key", "v3"u8);
             wtxn.Commit();
         }
 
@@ -56,24 +58,24 @@ internal static class Transactions
     {
         using (var rtxn = env.StartRead())
         {
-            var table = rtxn.OpenDbi();
-            Console.WriteLine($"observer sees: {Text(rtxn.Get(table, "key"))}");
+            var table = rtxn.OpenMap();
+            Console.WriteLine($"observer sees: {rtxn.Get(table, "key").AsString()}");
             worker.Signal(1);
             worker.WaitFor(2);
 
-            Console.WriteLine($"during uncommitted write, observer still sees: {Text(rtxn.Get(table, "key"))}");
+            Console.WriteLine($"during uncommitted write, observer still sees: {rtxn.Get(table, "key").AsString()}");
             worker.Signal(3);
             worker.WaitFor(4);
 
-            Console.WriteLine($"after abort, observer still sees: {Text(rtxn.Get(table, "key"))}");
+            Console.WriteLine($"after abort, observer still sees: {rtxn.Get(table, "key").AsString()}");
             worker.Signal(5);
             worker.WaitFor(6);
 
-            Console.WriteLine($"after committed v3, old observer still sees: {Text(rtxn.Get(table, "key"))}");
+            Console.WriteLine($"after committed v3, old observer still sees: {rtxn.Get(table, "key").AsString()}");
         }
 
         // A new reader after the commit sees the actual state.
         using var fresh = env.StartRead();
-        Console.WriteLine($"fresh reader sees: {Text(fresh.Get(fresh.OpenDbi(), "key"))}");
+        Console.WriteLine($"fresh reader sees: {fresh.Get(fresh.OpenMap(), "key").AsString()}");
     }
 }

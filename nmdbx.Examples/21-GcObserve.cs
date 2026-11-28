@@ -13,7 +13,7 @@ internal static class GcObserve
         var path = NewPath("21-gc-observe");
 
         // FIFO (the default): free pages are reused in the order of release.
-        using (var env = Open(path))
+        using (var env = EnvOpen(path))
         {
             Churn(env);
 
@@ -21,19 +21,19 @@ internal static class GcObserve
             Console.WriteLine($"pgop after churn: newly={pages.newly} cow={pages.cow}");
         }
 
-        var fifoSize = RunChurn(path, Env.DefaultOpenFlags);
+        var fifoSize = RunChurn(path, new OperateParameters());
 
         // LIFO: the most recently released pages are used first.
         Env.Remove(path);
-        var lifoSize = RunChurn(path, Env.DefaultOpenFlags | MDBX_env_flags.MDBX_LIFORECLAIM);
+        var lifoSize = RunChurn(path, new OperateParameters().SetReclaiming(new ReclaimingOptions().SetLifo(true)));
 
         Console.WriteLine($"fifo size = {fifoSize}, lifo size = {lifoSize}");
         Console.WriteLine("ok: GC pages observed; LIFO reclaim toggled");
     }
 
-    private static ulong RunChurn(string path, MDBX_env_flags flags)
+    private static ulong RunChurn(string path, OperateParameters parameters)
     {
-        using var env = Open(path, flags);
+        using var env = new Env(path, new CreateParameters(), parameters);
         Churn(env);
         return env.GetInfo().mi_dxb_fsize;
     }
@@ -44,7 +44,7 @@ internal static class GcObserve
         {
             using (var txn = env.StartWrite())
             {
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
 
                 for (var i = 0; i < 500; ++i)
                 {
@@ -56,11 +56,11 @@ internal static class GcObserve
 
             using (var txn = env.StartWrite())
             {
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
 
                 for (var i = 0; i < 500; ++i)
                 {
-                    txn.TryDelete(table, $"k{round * 1000 + i}");
+                    txn.Erase(table, $"k{round * 1000 + i}");
                 }
 
                 txn.Commit();

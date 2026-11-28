@@ -8,30 +8,37 @@ namespace libmdbx.Examples;
 /// </summary>
 internal static class GeometryOptions
 {
-    private const nint MB = 1_000_000;
-
     public static void Run()
     {
         // The geometry: size limits of the database, the growth step and the shrink threshold.
-        using var env = Open(NewPath("11-geometry-options"), configure: env => env.SetGeometry(
-            sizeLower: 8 * MB, sizeNow: 16 * MB, sizeUpper: 64 * MB, growthStep: 8 * MB, shrinkThreshold: 2 * MB));
+        var geo = new Geometry
+        {
+            SizeLower = 8 * Geometry.MB,
+            SizeNow = 16 * Geometry.MB,
+            SizeUpper = 64 * Geometry.MB,
+            GrowthStep = 8 * Geometry.MB,
+            ShrinkThreshold = 2 * Geometry.MB,
+        };
 
-        // MDBX_opt_writethrough_threshold is not supported on Windows, where writes are always write-through.
+        using var env = new Env(NewPath("11-geometry-options"), new CreateParameters().SetGeometry(geo),
+            new OperateParameters());
+
+        // The writethrough threshold is not supported on Windows, where writes are always write-through.
         if (!OperatingSystem.IsWindows())
         {
-            env.SetOption(MDBX_option.MDBX_opt_writethrough_threshold, 1 << 20);
+            env.SetExtraOption(ExtraRuntimeOption.WritethroughThreshold, 1 << 20);
         }
 
-        env.SetOption(MDBX_option.MDBX_opt_merge_threshold, 65536 / 3);
-        env.SetOption(MDBX_option.MDBX_opt_sync_bytes, 256 * 1024);
-        env.SetOption(MDBX_option.MDBX_opt_prefault_write_enable, 1);
+        env.SetExtraOption(ExtraRuntimeOption.MergeThresholdDot16, 65536 / 3);
+        env.SetSyncThreshold(256 * 1024);
+        env.SetExtraOption(ExtraRuntimeOption.PrefaultWriteEnable, 1);
 
-        var mergeThreshold = env.GetOption(MDBX_option.MDBX_opt_merge_threshold);
+        var mergeThreshold = env.GetExtraOption(ExtraRuntimeOption.MergeThresholdDot16);
 
-        Console.WriteLine($"writethrough_threshold={env.GetOption(MDBX_option.MDBX_opt_writethrough_threshold)}");
+        Console.WriteLine($"writethrough_threshold={env.GetExtraOption(ExtraRuntimeOption.WritethroughThreshold)}");
         Console.WriteLine($"merge_threshold_dot16={mergeThreshold} ({mergeThreshold * 100 / 65536}% of page)");
-        Console.WriteLine($"sync_bytes={env.GetOption(MDBX_option.MDBX_opt_sync_bytes)}");
-        Console.WriteLine($"prefault_write_enable={env.GetOption(MDBX_option.MDBX_opt_prefault_write_enable)}");
+        Console.WriteLine($"sync_bytes={env.GetExtraOption(ExtraRuntimeOption.SyncBytes)}");
+        Console.WriteLine($"prefault_write_enable={env.GetExtraOption(ExtraRuntimeOption.PrefaultWriteEnable)}");
 
         // The geometry read back after opening.
         var geometry = env.GetInfo().mi_geo;

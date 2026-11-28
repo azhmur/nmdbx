@@ -11,13 +11,13 @@ internal static class Defragmentation
     public static void Run()
     {
         // The upper bound is certainly sufficient, but doesn't depend on the default size.
-        using var env = Open(NewPath("24-defrag"),
-            configure: env => env.SetGeometry(sizeLower: MiB, sizeNow: MiB, sizeUpper: 64 * MiB));
+        using var env = EnvOpen(NewPath("24-defrag"),
+            new Geometry().MakeDynamic(1 * Geometry.MiB, 64 * Geometry.MiB));
 
         // Fills the database with large values.
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
             var value = Bytes(new string('a', 4096));
 
             for (var i = 0; i < 2000; ++i)
@@ -31,7 +31,7 @@ internal static class Defragmentation
         // Overwrites a half with small values and deletes the other one.
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < 1000; ++i)
             {
@@ -40,7 +40,7 @@ internal static class Defragmentation
 
             for (var i = 1000; i < 2000; ++i)
             {
-                txn.Delete(table, $"k{i}");
+                txn.Erase(table, $"k{i}");
             }
 
             txn.Commit();

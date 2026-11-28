@@ -20,7 +20,7 @@ internal static class WafBatching
 
     private static void Measure(int batchSize)
     {
-        using var env = Open(NewPath("28-waf-batching"));
+        using var env = EnvOpen(NewPath("28-waf-batching"));
 
         const int total = 1000;
         var initial = env.GetInfo().mi_pgop_stat;
@@ -28,7 +28,7 @@ internal static class WafBatching
         for (var offset = 0; offset < total; offset += batchSize)
         {
             using var txn = env.StartWrite();
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = offset; i < offset + batchSize && i < total; ++i)
             {

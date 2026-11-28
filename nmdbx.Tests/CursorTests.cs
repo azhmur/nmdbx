@@ -5,7 +5,7 @@ namespace libmdbx.Tests;
 public class CursorTests
 {
     [Test]
-    public async Task TryGet_OnEmptyTable_ReturnsFalse()
+    public async Task Move_OnEmptyTable_ReturnsFalse()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable();
@@ -14,14 +14,14 @@ public class CursorTests
         using (var txn = db.Read())
         using (var cursor = txn.OpenCursor(dbi))
         {
-            found = cursor.TryGet(MDBX_cursor_op.MDBX_FIRST, out _, out _);
+            found = cursor.Move(MoveOperation.First, out _, out _);
         }
 
         await Assert.That(found).IsFalse();
     }
 
     [Test]
-    public async Task TryGet_Next_IteratesInKeyOrder()
+    public async Task Move_Next_IteratesInKeyOrder()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("c", "a", "b");
@@ -30,7 +30,7 @@ public class CursorTests
         using (var txn = db.Read())
         using (var cursor = txn.OpenCursor(dbi))
         {
-            while (cursor.TryGet(MDBX_cursor_op.MDBX_NEXT, out var key, out var value))
+            while (cursor.Move(MoveOperation.Next, out var key, out var value))
             {
                 items.Add($"{Text(key)}={Text(value)}");
             }
@@ -40,12 +40,12 @@ public class CursorTests
     }
 
     [Test]
-    [Arguments(MDBX_cursor_op.MDBX_SET, "d", true)]
-    [Arguments(MDBX_cursor_op.MDBX_SET_KEY, "d", true)]
-    [Arguments(MDBX_cursor_op.MDBX_SET_RANGE, "c", true)]
-    [Arguments(MDBX_cursor_op.MDBX_SET_LOWERBOUND, "c", false)]
-    [Arguments(MDBX_cursor_op.MDBX_SET_LOWERBOUND, "d", true)]
-    public async Task TryGet_Lookup_PositionsAtKey(MDBX_cursor_op op, string searchKey, bool expectedExact)
+    [Arguments(MoveOperation.SeekKey, "d", true)]
+    [Arguments(MoveOperation.KeyExact, "d", true)]
+    [Arguments(MoveOperation.KeyLowerbound, "c", true)]
+    [Arguments(MoveOperation.SetLowerbound, "c", false)]
+    [Arguments(MoveOperation.SetLowerbound, "d", true)]
+    public async Task Move_Lookup_PositionsAtKey(MoveOperation op, string searchKey, bool expectedExact)
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("b", "d", "f");
@@ -55,7 +55,7 @@ public class CursorTests
         using (var txn = db.Read())
         using (var cursor = txn.OpenCursor(dbi))
         {
-            found = cursor.TryGet(op, Bytes(searchKey), default, out var key, out var value, out exact);
+            found = cursor.Move(op, Bytes(searchKey), default, out var key, out var value, out exact);
             item = $"{Text(key)}={Text(value)}";
         }
 
@@ -65,7 +65,7 @@ public class CursorTests
     }
 
     [Test]
-    public async Task MoveFirstNextLastPrevious_MoveOverItems()
+    public async Task ToFirstNextLastPrevious_MoveOverItems()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("c", "a", "b");
@@ -74,13 +74,13 @@ public class CursorTests
         using (var txn = db.Read())
         using (var cursor = txn.OpenCursor(dbi))
         {
-            Add(cursor.MoveFirst(out var key, out _), key);
-            Add(cursor.MoveNext(out key, out _), key);
+            Add(cursor.ToFirst(out var key, out _), key);
+            Add(cursor.ToNext(out key, out _), key);
             Add(cursor.Current(out key, out _), key);
-            Add(cursor.MoveLast(out key, out _), key);
-            Add(cursor.MoveNext(out key, out _), key);
-            Add(cursor.MoveLast(out key, out _), key);
-            Add(cursor.MovePrevious(out key, out _), key);
+            Add(cursor.ToLast(out key, out _), key);
+            Add(cursor.ToNext(out key, out _), key);
+            Add(cursor.ToLast(out key, out _), key);
+            Add(cursor.ToPrevious(out key, out _), key);
         }
 
         await Assert.That(string.Join(",", items)).IsEqualTo("a,b,b,c,-,c,b");
@@ -112,11 +112,11 @@ public class CursorTests
     {
         using var db = new TestDatabase();
         var items = new List<string>();
-        uint dbi;
+        MapHandle dbi;
 
         using (var txn = db.Write())
         {
-            dbi = txn.OpenDbi("dups", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
+            dbi = txn.OpenMap("dups", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
 
             foreach (var (key, value) in new[] { ("a", "1"), ("a", "2"), ("a", "3"), ("b", "4"), ("b", "5") })
             {
@@ -129,7 +129,7 @@ public class CursorTests
         using (var txn = db.Read())
         using (var cursor = txn.OpenCursor(dbi))
         {
-            Add(cursor.MoveFirst(out var key, out var value), value);
+            Add(cursor.ToFirst(out var key, out var value), value);
             Add(cursor.ToCurrentLastMulti(out key, out value), value);
             Add(cursor.ToCurrentPrevMulti(out key, out value), value);
             Add(cursor.ToCurrentFirstMulti(out key, out value), value);
@@ -230,10 +230,10 @@ public class CursorTests
             => items.Add(found ? Text(key) + Text(value) : "-");
     }
 
-    private static uint CreateDuplicates(TestDatabase db)
+    private static MapHandle CreateDuplicates(TestDatabase db)
     {
         using var txn = db.Write();
-        var dbi = txn.OpenDbi("dups", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
+        var dbi = txn.OpenMap("dups", MDBX_db_flags.MDBX_CREATE | MDBX_db_flags.MDBX_DUPSORT);
 
         foreach (var (key, value) in new[] { ("a", "1"), ("a", "3"), ("a", "5"), ("c", "2") })
         {
@@ -245,7 +245,7 @@ public class CursorTests
     }
 
     [Test]
-    public async Task PutCountDelete_ModifyTable()
+    public async Task PutCountErase_ModifyTable()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable();
@@ -257,7 +257,7 @@ public class CursorTests
         {
             cursor.Put(Bytes("a"), Bytes("va"));
             count = cursor.Count();
-            cursor.Delete();
+            cursor.Erase();
             foundAfterDelete = txn.TryGet(dbi, Bytes("a"), out _);
         }
 
@@ -282,7 +282,7 @@ public class CursorTests
         using (var txn = db.Read())
         using (var cursor = txn.OpenCursor(dbi))
         {
-            var found = cursor.TryGet(MDBX_cursor_op.MDBX_SET, "ключ".AsSpan(), default,
+            var found = cursor.Move(MoveOperation.SeekKey, "ключ".AsSpan(), default,
                 out var key, out var value, out var exact);
             item = $"{Text(key)}={Text(value)}:{exact}:{found}";
         }
@@ -304,7 +304,7 @@ public class CursorTests
 
             using var second = db.Read();
             cursor.Renew(second);
-            cursor.TryGet(MDBX_cursor_op.MDBX_FIRST, out var key, out _);
+            cursor.Move(MoveOperation.First, out var key, out _);
             found = Text(key);
         }
 

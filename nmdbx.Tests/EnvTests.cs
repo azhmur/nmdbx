@@ -24,7 +24,7 @@ public class EnvTests
 
             using (var env = new Env())
             {
-                env.Open(path);
+                env.Open(path, Env.DefaultOpenFlags);
                 mode = env.GetInfo().mi_mode;
             }
 
@@ -75,11 +75,11 @@ public class EnvTests
     }
 
     [Test]
-    public async Task GetStats_OfNewDatabase_HasNoEntries()
+    public async Task GetStat_OfNewDatabase_HasNoEntries()
     {
         using var db = new TestDatabase();
 
-        var stats = db.Env.GetStats();
+        var stats = db.Env.GetStat();
 
         await Assert.That(stats.ms_entries).IsEqualTo(0UL);
         await Assert.That(stats.ms_psize).IsEqualTo(db.Env.GetInfo().mi_dxb_pagesize);
@@ -146,7 +146,7 @@ public class EnvTests
         var dbi = db.CreateTable();
         using var parent = db.Env.StartWrite();
 
-        using (var child = db.Env.StartWrite(parent))
+        using (var child = parent.StartNested())
         {
             child.Put(dbi, "a", TestDatabase.Bytes("va"));
             child.Commit();
@@ -175,7 +175,7 @@ public class EnvTests
         using var db = new TestDatabase();
         db.Env.Dispose();
 
-        Env.Delete(db.Path, mode);
+        Env.Remove(db.Path, mode);
 
         await Assert.That(File.Exists(db.Path)).IsFalse();
     }

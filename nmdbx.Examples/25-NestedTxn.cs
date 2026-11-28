@@ -10,41 +10,47 @@ internal static class NestedTxn
 {
     public static void Run()
     {
-        // MDBX_WRITEMAP is incompatible with nested transactions.
-        using var env = Open(NewPath("25-nested-txn"), Env.DefaultOpenFlags & ~MDBX_env_flags.MDBX_WRITEMAP);
+        // Nested transactions are enabled by an environment option, which disables MDBX_WRITEMAP.
+        using var env = EnvOpen(NewPath("25-nested-txn"), new OperateParameters().NestedTransactions());
         using var txn = env.StartWrite();
-        var table = txn.OpenDbi();
+        var table = txn.OpenMap();
         txn.Insert(table, "k1", "v1"u8);
 
         // A nested transaction with a rollback.
-        using (var nested = env.StartWrite(txn))
+        using (var nested = txn.StartNested())
         {
-            nested.Insert(nested.OpenDbi(), "k2", "v2"u8);
+            var ntable = nested.OpenMap();
+            nested.Insert(ntable, "k2", "v2"u8);
+
+            // The rollback of the nested transaction.
+            nested.Abort();
         }
 
-        Console.WriteLine($"parent sees k1 after nested abort: {Text(txn.Get(table, "k1"))}");
+        Console.WriteLine($"parent sees k1 after nested abort: {txn.Get(table, "k1").AsString()}");
 
-        Check(!txn.TryGet(table, "k2", out _), "k2 survived nested abort");
+        Expect<NotFoundException>(() => _ = txn.Get(table, "k2").Length);
         Console.WriteLine("k2 rolled back by nested abort: absent");
 
         // A table created by a rolled back transaction disappears.
-        using (var nested = env.StartWrite(txn))
+        using (var nested = txn.StartNested())
         {
-            var temporary = nested.OpenDbi("tmp-table", MDBX_db_flags.MDBX_CREATE);
-            nested.Insert(temporary, "x", "y"u8);
+            var tmp = nested.CreateMap("tmp-table", KeyMode.Usual, ValueMode.Single);
+            nested.Insert(tmp, "x", "y"u8);
+            nested.Abort();
         }
 
-        Expect(MDBX_error.MDBX_NOTFOUND, () => txn.OpenDbi("tmp-table"));
+        Expect<NotFoundException>(() => txn.OpenMap("tmp-table"));
         Console.WriteLine("tmp table dropped with nested abort: absent");
 
         // The changes of a committed nested transaction go into the parent.
-        using (var nested = env.StartWrite(txn))
+        using (var nested = txn.StartNested())
         {
-            nested.Insert(nested.OpenDbi(), "k3", "v3"u8);
+            var ntable = nested.OpenMap();
+            nested.Insert(ntable, "k3", "v3"u8);
             nested.Commit();
         }
 
-        Console.WriteLine($"k3 joined by nested commit: {Text(txn.Get(table, "k3"))}");
+        Console.WriteLine($"k3 joined by nested commit: {txn.Get(table, "k3").AsString()}");
         txn.Commit();
 
         Console.WriteLine("ok: nested transactions join/abort; table fate honored");

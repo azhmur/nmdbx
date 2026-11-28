@@ -135,7 +135,7 @@ public class TxnCloneTests
         Assert.Throws<ArgumentException>(() => origin.CloneTo(origin));
     }
 
-    private static void Put(TestDatabase db, uint dbi, string key)
+    private static void Put(TestDatabase db, MapHandle dbi, string key)
     {
         using var txn = db.Write();
         txn.Put(dbi, Bytes(key), Bytes("v" + key));

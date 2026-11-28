@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using static libmdbx.Examples.Example;
 
@@ -12,18 +11,18 @@ internal static class PatternSequenceId
 {
     public static void Run()
     {
-        using var env = Open(NewPath("39-pattern-sequence-id"));
+        using var env = EnvOpen(NewPath("39-pattern-sequence-id"));
         var ids = new StringBuilder();
 
         using (var txn = env.StartWrite())
         {
-            var meta = txn.OpenDbi("meta", MDBX_db_flags.MDBX_CREATE);
-            var users = txn.OpenDbi("users", MDBX_db_flags.MDBX_CREATE);
+            var meta = txn.CreateMap("meta", KeyMode.Usual, ValueMode.Single);
+            var users = txn.CreateMap("users", KeyMode.Usual, ValueMode.Single);
 
             foreach (var name in (string[])["alice", "bob", "carol"])
             {
                 var id = NextId(txn, meta);
-                txn.Upsert(users, name, Pack(id));
+                txn.Upsert(users, name, Wrap(id));
                 ids.Append(id).Append(' ');
             }
 
@@ -34,19 +33,24 @@ internal static class PatternSequenceId
         Console.WriteLine("ok: sequence-id pattern works");
     }
 
-    private static ulong NextId(Txn txn, uint meta)
+    private static ulong NextId(Txn txn, MapHandle meta)
     {
-        var current = txn.TryGet(meta, "seq", out var value) ? BinaryPrimitives.ReadUInt64LittleEndian(value) : 0;
+        ulong current;
 
-        txn.Upsert(meta, "seq", Pack(++current));
+        try
+        {
+            current = txn.Get(meta, "seq").AsUInt64();
+        }
+        catch (NotFoundException)
+        {
+            current = 0;
+        }
+
+        txn.Upsert(meta, "seq", Wrap(++current));
 
         return current;
     }
 
-    private static byte[] Pack(ulong value)
-    {
-        var bytes = new byte[sizeof(ulong)];
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes, value);
-        return bytes;
-    }
+    /// <summary>The bytes of the value in the native byte order, same as <c>mdbx::slice::wrap()</c>.</summary>
+    private static byte[] Wrap(ulong value) => BitConverter.GetBytes(value);
 }

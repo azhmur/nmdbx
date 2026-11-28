@@ -8,37 +8,110 @@ public sealed class Env : IDisposable
     private readonly EnvSafeHandle safeHandle;
     private Delegate? handleSlowReaders;
 
+    /// <summary>Creates an environment which is not opened yet, see <see cref="Open"/>.</summary>
     public Env()
     {
-
-        Native.mdbx_env_create(out this.safeHandle);
+        Exceptions.ThrowOnError(Native.mdbx_env_create(out this.safeHandle));
     }
 
-    public static nint mdbx_limits_pgsize_min => Native.mdbx_limits_pgsize_min();
+    /// <summary>
+    /// Opens the environment, creating the database if it does not exist, same as the constructor of
+    /// <c>mdbx::env_managed</c> with <c>create_parameters</c>.
+    /// </summary>
+    /// <param name="path">
+    /// The database file, or its directory if <see cref="CreateParameters.UseSubdirectory"/> is set.
+    /// </param>
+    /// <param name="accede">Whether to accept the flags with which the database is already opened by other processes.</param>
+    public Env(string path, CreateParameters create, OperateParameters operate, bool accede = true)
+        : this()
+    {
+        try
+        {
+            this.Setup(operate);
+            this.SetGeometry(create.Geometry);
+            this.Open(path, operate.MakeFlags(accede, create.UseSubdirectory), create.FileModeBits);
+        }
+        catch
+        {
+            this.Dispose();
+            throw;
+        }
+    }
 
-    public static nint mdbx_limits_pgsize_max => Native.mdbx_limits_pgsize_max();
+    /// <summary>
+    /// Opens an existing database, without creating it, same as the constructor of <c>mdbx::env_managed</c>
+    /// without <c>create_parameters</c>.
+    /// </summary>
+    /// <param name="accede">Whether to accept the flags with which the database is already opened by other processes.</param>
+    public Env(string path, OperateParameters operate, bool accede = true)
+        : this()
+    {
+        try
+        {
+            this.Setup(operate);
+            this.Open(path, operate.MakeFlags(accede), UnixFileMode.None);
+        }
+        catch
+        {
+            this.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>The minimal page size supported by libmdbx.</summary>
+    public static nint PageSizeMin => Native.mdbx_limits_pgsize_min();
+
+    /// <summary>The maximal page size supported by libmdbx.</summary>
+    public static nint PageSizeMax => Native.mdbx_limits_pgsize_max();
 
     public EnvSafeHandle Handle => this.safeHandle;
 
     public void Dispose() => this.safeHandle.Dispose();
 
-    /// <summary>The flags used by <see cref="Open"/> by default, same as in the C++ API of libmdbx.</summary>
+    /// <summary>Closes the environment. Unlike <see cref="Dispose"/>, reports the errors.</summary>
+    /// <param name="dontSync">Whether to skip flushing the data to disk.</param>
+    /// <remarks>
+    /// On <see cref="SomethingBusyException"/> the environment stays open, so the call can be retried.
+    /// Does nothing if the environment is already closed.
+    /// </remarks>
+    public void Close(bool dontSync = false)
+    {
+        if (this.safeHandle.IsClosed || this.safeHandle.IsInvalid)
+        {
+            return;
+        }
+
+        var errorCode = Native.mdbx_env_close_ex(this.safeHandle.DangerousGetHandle(), dontSync);
+
+        // Except for MDBX_BUSY, the environment is released even if an error is returned.
+        if (errorCode != MDBX_error.MDBX_BUSY)
+        {
+            this.safeHandle.SetHandleAsInvalid();
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+    }
+
+    /// <summary>The flags which correspond to the default <see cref="OperateParameters"/> of the C++ API.</summary>
     public const MDBX_env_flags DefaultOpenFlags =
         MDBX_env_flags.MDBX_NOSUBDIR | MDBX_env_flags.MDBX_WRITEMAP | MDBX_env_flags.MDBX_ACCEDE;
 
-    /// <summary>The permissions of created files used by <see cref="Open"/> by default (0640).</summary>
+    /// <summary>The permissions of created files used by default (0640).</summary>
     public const UnixFileMode DefaultFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
 
-    /// <summary>Opens the environment, creating the database if it does not exist.</summary>
+    /// <summary>
+    /// Opens the environment with the flags of the C API, creating the database if it does not exist.
+    /// The constructors which take <see cref="OperateParameters"/> are the counterpart of the C++ API.
+    /// </summary>
     /// <param name="path">
     /// The database file, or its directory if <paramref name="flags"/> don't include <see cref="MDBX_env_flags.MDBX_NOSUBDIR"/>.
     /// </param>
     /// <param name="flags">
-    /// The given value replaces <see cref="DefaultOpenFlags"/> as a whole, it is not combined with them.
-    /// Note that the default <see cref="MDBX_env_flags.MDBX_WRITEMAP"/> is incompatible with nested transactions.
+    /// See <see cref="DefaultOpenFlags"/>. Note that <see cref="MDBX_env_flags.MDBX_WRITEMAP"/> is incompatible
+    /// with nested transactions.
     /// </param>
-    /// <param name="mode">The permissions of created files, ignored on Windows.</param>
-    public void Open(string path, MDBX_env_flags flags = DefaultOpenFlags, UnixFileMode mode = DefaultFileMode)
+    /// <param name="mode">The permissions of created files, ignored on Windows. Zero prevents creating the database.</param>
+    public void Open(string path, MDBX_env_flags flags, UnixFileMode mode = DefaultFileMode)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -47,18 +120,6 @@ public sealed class Env : IDisposable
         else
         {
             Exceptions.ThrowOnError(Native.mdbx_env_open(this.safeHandle, path, flags, (ushort)mode));
-        }
-    }
-
-    public static void Delete(string path, MDBX_env_delete_mode mode)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Exceptions.ThrowOnError(Native.mdbx_env_deleteW(path, mode));
-        }
-        else
-        {
-            Exceptions.ThrowOnError(Native.mdbx_env_delete(path, mode));
         }
     }
 
@@ -81,27 +142,61 @@ public sealed class Env : IDisposable
 
     /// <summary>
     /// Sets the size limits of the database. May be called before <see cref="Open"/> or on an open environment.
-    /// All sizes are in bytes, <c>-1</c> keeps the current or the default value.
     /// </summary>
-    public void SetGeometry(nint sizeLower = -1, nint sizeNow = -1, nint sizeUpper = -1, nint growthStep = -1,
-        nint shrinkThreshold = -1, nint pageSize = -1)
+    public Env SetGeometry(Geometry geometry)
     {
-        Exceptions.ThrowOnError(Native.mdbx_env_set_geometry(this.Handle, sizeLower, sizeNow, sizeUpper, growthStep,
-            shrinkThreshold, pageSize));
+        Exceptions.ThrowOnError(Native.mdbx_env_set_geometry(this.Handle, geometry.SizeLower, geometry.SizeNow,
+            geometry.SizeUpper, geometry.GrowthStep, geometry.ShrinkThreshold, geometry.PageSize));
+
+        return this;
     }
 
-    public ulong GetOption(MDBX_option option)
+    /// <summary>Returns the value of the runtime option.</summary>
+    public ulong GetExtraOption(ExtraRuntimeOption option)
     {
-        Exceptions.ThrowOnError(Native.mdbx_env_get_option(this.Handle, option, out var value));
+        Exceptions.ThrowOnError(Native.mdbx_env_get_option(this.Handle, (MDBX_option)option, out var value));
 
         return value;
     }
 
-    /// <summary>Flushes the data to disk.</summary>
-    /// <returns>false if there was nothing to flush.</returns>
-    public bool Sync(bool force = true, bool nonBlocking = false)
+    /// <summary>Sets the value of the runtime option.</summary>
+    public Env SetExtraOption(ExtraRuntimeOption option, ulong value)
     {
-        var errorCode = Native.mdbx_env_sync_ex(this.Handle, force, nonBlocking);
+        Exceptions.ThrowOnError(Native.mdbx_env_set_option(this.Handle, (MDBX_option)option, value));
+
+        return this;
+    }
+
+    /// <summary>The maximum number of named maps (tables).</summary>
+    public uint GetMaxMaps() => (uint)this.GetExtraOption(ExtraRuntimeOption.MaxMaps);
+
+    /// <summary>The maximum number of reader slots.</summary>
+    public uint GetMaxReaders() => (uint)this.GetExtraOption(ExtraRuntimeOption.MaxReaders);
+
+    /// <summary>
+    /// The amount of unsynced data which triggers flushing to disk in the lazy durability modes, 0 means none.
+    /// </summary>
+    public nuint GetSyncThreshold() => (nuint)this.GetExtraOption(ExtraRuntimeOption.SyncBytes);
+
+    /// <inheritdoc cref="GetSyncThreshold"/>
+    public Env SetSyncThreshold(nuint bytes) => this.SetExtraOption(ExtraRuntimeOption.SyncBytes, bytes);
+
+    /// <summary>
+    /// The period after which unsynced data is flushed to disk in the lazy durability modes, zero means none.
+    /// </summary>
+    public TimeSpan GetSyncPeriod() => TimeSpan.FromSeconds(this.GetExtraOption(ExtraRuntimeOption.SyncPeriod) / 65536.0);
+
+    /// <inheritdoc cref="GetSyncPeriod"/>
+    public Env SetSyncPeriod(TimeSpan period)
+        => this.SetExtraOption(ExtraRuntimeOption.SyncPeriod, (ulong)Math.Round(period.TotalSeconds * 65536));
+
+    /// <summary>Flushes the data to disk.</summary>
+    /// <param name="force">Whether to flush regardless of the durability mode and the thresholds.</param>
+    /// <param name="nonBlock">Whether to skip flushing instead of waiting for a lock.</param>
+    /// <returns>false if there was nothing to flush.</returns>
+    public bool SyncToDisk(bool force = true, bool nonBlock = false)
+    {
+        var errorCode = Native.mdbx_env_sync_ex(this.Handle, force, nonBlock);
 
         if (errorCode == MDBX_error.MDBX_RESULT_TRUE)
         {
@@ -112,12 +207,33 @@ public sealed class Env : IDisposable
         return true;
     }
 
+    /// <summary>Flushes the data to disk if it is required by the thresholds, without waiting for a lock.</summary>
+    public bool PollSyncToDisk() => this.SyncToDisk(false, true);
+
     /// <summary>Opens the database in the recovery mode, using the given meta-page (0..2).</summary>
-    public void OpenForRecovery(string path, uint targetMeta, bool writeable)
+    public static Env OpenForRecovery(string path, uint targetMeta, bool writeable)
     {
-        Exceptions.ThrowOnError(OperatingSystem.IsWindows()
-            ? Native.mdbx_env_open_for_recoveryW(this.Handle, path, targetMeta, writeable)
-            : Native.mdbx_env_open_for_recovery(this.Handle, path, targetMeta, writeable));
+        var env = new Env();
+
+        try
+        {
+            Exceptions.ThrowOnError(OperatingSystem.IsWindows()
+                ? Native.mdbx_env_open_for_recoveryW(env.Handle, path, targetMeta, writeable)
+                : Native.mdbx_env_open_for_recovery(env.Handle, path, targetMeta, writeable));
+
+            return env;
+        }
+        catch
+        {
+            env.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Restores the environment in a child process after <c>fork()</c>.</summary>
+    public void ResurrectAfterFork()
+    {
+        Exceptions.ThrowOnError(Native.mdbx_env_resurrect_after_fork(this.Handle));
     }
 
     /// <summary>Defragments the database. See <c>mdbx_env_defrag()</c> of libmdbx for the parameters.</summary>
@@ -217,28 +333,29 @@ public sealed class Env : IDisposable
         this.handleSlowReaders = native;
     }
 
-    public void SetOption(MDBX_option option, ulong value)
-    {
-        Exceptions.ThrowOnError(Native.mdbx_env_set_option(this.Handle, option, value));
-    }
-
     /// <summary>Starts a read-only transaction.</summary>
     public Txn StartRead() => new(this, MDBX_txn_flags.MDBX_TXN_RDONLY);
 
     /// <summary>Starts a read-write transaction.</summary>
     /// <param name="dontWait">Whether to fail instead of blocking while another write transaction is active.</param>
-    /// <exception cref="ApplicationException">
-    /// Another write transaction is active and <paramref name="dontWait"/> is set, or another error occurred.
+    /// <exception cref="SomethingBusyException">
+    /// Another write transaction is active and <paramref name="dontWait"/> is set.
     /// </exception>
     public Txn StartWrite(bool dontWait = false)
         => new(this, dontWait ? MDBX_txn_flags.MDBX_TXN_TRY : MDBX_txn_flags.MDBX_TXN_READWRITE);
 
-    /// <summary>Starts a read-write transaction nested into the given one.</summary>
-    public Txn StartWrite(Txn parent) => new(this, MDBX_txn_flags.MDBX_TXN_READWRITE, parent.Handle);
-
-    public MDBX_stat GetStats()
+    /// <summary>Returns the statistics of the environment.</summary>
+    public MDBX_stat GetStat()
     {
         Exceptions.ThrowOnError(Native.mdbx_env_stat_ex(this.Handle, TxnSafeHandle.Zero, out var stat, (nuint)Unsafe.SizeOf<MDBX_stat>()));
+
+        return stat;
+    }
+
+    /// <summary>Returns the statistics of the environment, as seen by the transaction.</summary>
+    public MDBX_stat GetStat(Txn txn)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_env_stat_ex(this.Handle, txn.Handle, out var stat, (nuint)Unsafe.SizeOf<MDBX_stat>()));
 
         return stat;
     }
@@ -248,5 +365,18 @@ public sealed class Env : IDisposable
         Exceptions.ThrowOnError(Native.mdbx_env_info_ex(this.Handle, TxnSafeHandle.Zero, out var info, (nuint)Unsafe.SizeOf<MDBX_envinfo>()));
 
         return info;
+    }
+
+    private void Setup(OperateParameters operate)
+    {
+        if (operate.MaxReaders > 0)
+        {
+            this.SetExtraOption(ExtraRuntimeOption.MaxReaders, operate.MaxReaders);
+        }
+
+        if (operate.MaxMaps > 0)
+        {
+            this.SetExtraOption(ExtraRuntimeOption.MaxMaps, operate.MaxMaps);
+        }
     }
 }

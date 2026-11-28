@@ -2,10 +2,10 @@ using static libmdbx.Tests.TestDatabase;
 
 namespace libmdbx.Tests;
 
-public class DbiTests
+public class MapTests
 {
     [Test]
-    public async Task DropDbi_Empty_RemovesRecordsButKeepsTable()
+    public async Task ClearMap_RemovesRecordsButKeepsTable()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a", "b");
@@ -13,7 +13,7 @@ public class DbiTests
 
         using (var txn = db.Write())
         {
-            txn.DropDbi(dbi, delete: false);
+            txn.ClearMap(dbi);
             txn.Commit();
         }
 
@@ -28,14 +28,14 @@ public class DbiTests
     }
 
     [Test]
-    public async Task DropDbi_Delete_RemovesTable()
+    public async Task DropMap_RemovesTable()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
 
         using (var txn = db.Write())
         {
-            txn.DropDbi(dbi, delete: true);
+            txn.DropMap(dbi);
             txn.Commit();
         }
 
@@ -43,7 +43,7 @@ public class DbiTests
     }
 
     [Test]
-    public async Task DropDbi_WithoutCommit_KeepsRecords()
+    public async Task ClearMap_WithoutCommit_KeepsRecords()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -51,7 +51,7 @@ public class DbiTests
 
         using (var txn = db.Write())
         {
-            txn.DropDbi(dbi, delete: false);
+            txn.ClearMap(dbi);
         }
 
         using (var txn = db.Read())
@@ -63,7 +63,7 @@ public class DbiTests
     }
 
     [Test]
-    public async Task RenameDbi_KeepsRecordsUnderNewName()
+    public async Task RenameMap_KeepsRecordsUnderNewName()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -71,7 +71,7 @@ public class DbiTests
 
         using (var txn = db.Write())
         {
-            txn.RenameDbi(dbi, "renamed");
+            txn.RenameMap(dbi, "renamed");
             txn.Commit();
         }
 
@@ -91,19 +91,19 @@ public class DbiTests
     public async Task TableNames_AreStoredAsUtf8()
     {
         using var db = new TestDatabase();
-        uint reopened;
-        uint original;
+        MapHandle reopened;
+        MapHandle original;
 
         using (var txn = db.Write())
         {
-            original = txn.OpenDbi("таблица", MDBX_db_flags.MDBX_CREATE);
-            txn.RenameDbi(original, "表-ñ");
+            original = txn.OpenMap("таблица", MDBX_db_flags.MDBX_CREATE);
+            txn.RenameMap(original, "表-ñ");
             txn.Commit();
         }
 
         using (var txn = db.Read())
         {
-            reopened = txn.OpenDbi("表-ñ", MDBX_db_flags.MDBX_DB_DEFAULTS);
+            reopened = txn.OpenMap("表-ñ", MDBX_db_flags.MDBX_DB_DEFAULTS);
         }
 
         // Names enumerated by the library are decoded as UTF-8.
@@ -112,14 +112,14 @@ public class DbiTests
     }
 
     [Test]
-    public void RenameDbi_ThrowsForReadOnlyTransaction()
+    public void RenameMap_ThrowsForReadOnlyTransaction()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
 
         using var txn = db.Read();
 
-        Assert.Throws<ApplicationException>(() => txn.RenameDbi(dbi, "renamed"));
+        Assert.Throws<ApplicationException>(() => txn.RenameMap(dbi, "renamed"));
     }
 
     private static List<string> TableNames(TestDatabase db)

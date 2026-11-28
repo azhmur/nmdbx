@@ -10,12 +10,12 @@ internal static class Multithreading
 {
     public static void Run()
     {
-        using var env = Open(NewPath("14-multithreading"));
+        using var env = EnvOpen(NewPath("14-multithreading"));
 
         // The initial 10 records.
         using (var txn = env.StartWrite())
         {
-            var table = txn.OpenDbi();
+            var table = txn.OpenMap();
 
             for (var i = 0; i < 10; ++i)
             {
@@ -27,7 +27,7 @@ internal static class Multithreading
 
         // The base snapshot for the clones.
         using var snapshot = env.StartRead();
-        snapshot.OpenDbi();
+        snapshot.OpenMap();
 
         var snapshotCounts = new ulong[2];
         var freshCounts = new ulong[2];
@@ -39,7 +39,7 @@ internal static class Multithreading
             for (var batch = 0; batch < 2; ++batch)
             {
                 using var txn = env.StartWrite();
-                var table = txn.OpenDbi();
+                var table = txn.OpenMap();
 
                 for (var i = 0; i < 10; ++i)
                 {
@@ -64,14 +64,14 @@ internal static class Multithreading
 
             using (clone)
             {
-                snapshotCounts[r] = clone.GetStats(clone.OpenDbi()).ms_entries;
+                snapshotCounts[r] = clone.GetMapStat(clone.OpenMap()).ms_entries;
             }
 
             writer.Join();
 
             // After the writer finishes, a new transaction sees all the data.
             using var fresh = env.StartRead();
-            freshCounts[r] = fresh.GetStats(fresh.OpenDbi()).ms_entries;
+            freshCounts[r] = fresh.GetMapStat(fresh.OpenMap()).ms_entries;
         })).ToArray();
 
         foreach (var reader in readers)

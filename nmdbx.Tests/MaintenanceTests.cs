@@ -40,7 +40,7 @@ public class MaintenanceTests
     }
 
     [Test]
-    public async Task TryInsertAndTryDelete_ReportMissingAndExistingKeys()
+    public async Task TryInsertAndErase_ReportMissingAndExistingKeys()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a");
@@ -50,8 +50,8 @@ public class MaintenanceTests
         {
             insertedExisting = txn.TryInsert(dbi, "a", Bytes("x"));
             insertedNew = txn.TryInsert(dbi, "b", Bytes("x"));
-            deletedExisting = txn.TryDelete(dbi, "a");
-            deletedMissing = txn.TryDelete(dbi, "a");
+            deletedExisting = txn.Erase(dbi, "a");
+            deletedMissing = txn.Erase(dbi, "a");
         }
 
         await Assert.That(insertedExisting).IsFalse();
@@ -65,11 +65,11 @@ public class MaintenanceTests
     {
         using var db = new TestDatabase();
 
-        db.Env.SetGeometry(sizeUpper: 32 * 1024 * 1024);
-        db.Env.SetOption(MDBX_option.MDBX_opt_sync_bytes, 65536);
+        db.Env.SetGeometry(new Geometry { SizeUpper = 32 * 1024 * 1024 });
+        db.Env.SetExtraOption(ExtraRuntimeOption.SyncBytes, 65536);
 
         await Assert.That(db.Env.GetInfo().mi_geo.upper).IsEqualTo(32UL * 1024 * 1024);
-        await Assert.That(db.Env.GetOption(MDBX_option.MDBX_opt_sync_bytes)).IsEqualTo(65536UL);
+        await Assert.That(db.Env.GetExtraOption(ExtraRuntimeOption.SyncBytes)).IsEqualTo(65536UL);
     }
 
     [Test]
@@ -110,8 +110,8 @@ public class MaintenanceTests
 
         using (var txn = db.Read())
         {
-            txn.Park();
-            restarted = txn.Unpark();
+            txn.ParkReading(false);
+            restarted = txn.UnparkReading();
             value = Text(txn.Get(dbi, "a"));
         }
 
@@ -124,7 +124,7 @@ public class MaintenanceTests
     {
         const int size = 256 * 1024;
         using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS,
-            env => env.SetGeometry(sizeLower: size, sizeNow: size, sizeUpper: size));
+            env => env.SetGeometry(new Geometry { SizeLower = size, SizeNow = size, SizeUpper = size }));
         var dbi = db.CreateTable();
 
         // More than a half of the space, so there is no room for a second copy.
@@ -195,7 +195,7 @@ public class MaintenanceTests
         {
             for (var i = 0; i < 400; ++i)
             {
-                txn.Delete(dbi, $"k{i}");
+                txn.Erase(dbi, $"k{i}");
             }
 
             txn.Commit();
@@ -222,13 +222,13 @@ public class MaintenanceTests
         using (var cursor = txn.OpenCursor(dbi))
         {
             var batch = new MDBX_val[4];
-            var op = MDBX_cursor_op.MDBX_FIRST;
+            var op = MoveOperation.First;
             var isLast = false;
 
             while (!isLast)
             {
                 var count = cursor.GetBatch(batch, op, out isLast);
-                op = MDBX_cursor_op.MDBX_NEXT;
+                op = MoveOperation.Next;
 
                 for (var i = 0; i < count; ++i)
                 {
@@ -237,8 +237,8 @@ public class MaintenanceTests
             }
 
             cursor.ToKeyExact("c", out _, out _);
-            removed = cursor.EraseBunch(MDBX_bunch_action.MDBX_DELETE_AFTER_INCLUDING);
-            left = txn.GetStats(dbi).ms_entries;
+            removed = cursor.EraseBunch(BunchDelete.DeleteAfterIncluding);
+            left = txn.GetMapStat(dbi).ms_entries;
         }
 
         await Assert.That(string.Join(",", keys)).IsEqualTo("a,b,c,d,e");

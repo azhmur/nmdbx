@@ -68,20 +68,20 @@ public class TxnTests
     }
 
     [Test]
-    public async Task OpenDbi_WithoutArguments_OpensMainTable()
+    public async Task OpenMap_WithoutArguments_OpensMainTable()
     {
         using var db = new TestDatabase();
         string value;
 
         using (var txn = db.Write())
         {
-            txn.Insert(txn.OpenDbi(), "a", Bytes("va"));
+            txn.Insert(txn.OpenMap(), "a", Bytes("va"));
             txn.Commit();
         }
 
         using (var txn = db.Read())
         {
-            value = Text(txn.Get(txn.OpenDbi(name: null), "a"));
+            value = Text(txn.Get(txn.OpenMap(name: null), "a"));
         }
 
         await Assert.That(value).IsEqualTo("va");
@@ -115,7 +115,7 @@ public class TxnTests
     }
 
     [Test]
-    public async Task Delete_RemovesKey()
+    public async Task Erase_RemovesKey()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a", "b");
@@ -124,7 +124,7 @@ public class TxnTests
 
         using (var txn = db.Write())
         {
-            txn.Delete(dbi, Bytes("a"));
+            txn.Erase(dbi, Bytes("a"));
             txn.Commit();
         }
 
@@ -139,7 +139,7 @@ public class TxnTests
     }
 
     [Test]
-    public async Task Delete_WithValue_RemovesMatchingPair()
+    public async Task Erase_WithValue_RemovesMatchingPair()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a", "b");
@@ -148,7 +148,7 @@ public class TxnTests
 
         using (var txn = db.Write())
         {
-            txn.Delete(dbi, Bytes("a"), Bytes("va"));
+            txn.Erase(dbi, Bytes("a"), Bytes("va"));
             txn.Commit();
         }
 
@@ -238,7 +238,7 @@ public class TxnTests
             value = Text(txn.Get(dbi, Bytes("ключ-表")));
             found = txn.TryGet(dbi, key.AsSpan(), out _);
             var cacheEntry = default(MDBX_cache_entry);
-            cachedValue = Text(txn.CacheGet(dbi, key.AsSpan(), ref cacheEntry));
+            cachedValue = Text(txn.GetCached(dbi, key.AsSpan(), ref cacheEntry));
         }
 
         await Assert.That(value).IsEqualTo("updated");
@@ -247,7 +247,7 @@ public class TxnTests
 
         using (var txn = db.Write())
         {
-            txn.Delete(dbi, key.AsSpan());
+            txn.Erase(dbi, key.AsSpan());
             txn.Commit();
         }
 
@@ -256,7 +256,7 @@ public class TxnTests
     }
 
     [Test]
-    public async Task GetStats_CountsEntries()
+    public async Task GetStat_CountsEntries()
     {
         using var db = new TestDatabase();
         var dbi = db.CreateTable("a", "b", "c");
@@ -264,7 +264,7 @@ public class TxnTests
 
         using (var txn = db.Read())
         {
-            stats = txn.GetStats();
+            stats = db.Env.GetStat(txn);
         }
 
         // Statistics of the whole environment: three records and the record of the table itself.
