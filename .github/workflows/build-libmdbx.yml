@@ -18,9 +18,9 @@ jobs:
         include:
           - { rid: linux-x64,   os: ubuntu-latest,    lib: libmdbx.so }
           - { rid: linux-arm64, os: ubuntu-24.04-arm, lib: libmdbx.so }
-          # /Brepro: no PE link timestamp, so builds are reproducible
-          - { rid: win-x64,     os: windows-latest,   lib: mdbx.dll,  cmake_args: '-A x64',   repro_flags: /Brepro }
-          - { rid: win-arm64,   os: windows-11-arm,   lib: mdbx.dll,  cmake_args: '-A ARM64', repro_flags: /Brepro }
+          # -Brepro (/Brepro, spelled so Git Bash does not take it for a path): no PE link timestamp
+          - { rid: win-x64,     os: windows-latest,   lib: mdbx.dll,  cmake_args: '-A x64',   repro_flags: -Brepro }
+          - { rid: win-arm64,   os: windows-11-arm,   lib: mdbx.dll,  cmake_args: '-A ARM64', repro_flags: -Brepro }
           - { rid: osx-arm64,   os: macos-latest,     lib: libmdbx.dylib }
     steps:
       - name: Checkout repository (with submodules)
