@@ -124,7 +124,8 @@ public class MaintenanceTests
     {
         const int size = 256 * 1024;
         using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS,
-            env => env.SetGeometry(new Geometry { SizeLower = size, SizeNow = size, SizeUpper = size }));
+            // The page size defaults to the OS one, which is 16 KiB on Apple Silicon: pin it so the sizes below hold everywhere.
+            env => env.SetGeometry(new Geometry { SizeLower = size, SizeNow = size, SizeUpper = size, PageSize = 4096 }));
         var dbi = db.CreateTable();
 
         // More than a half of the space, so there is no room for a second copy.
