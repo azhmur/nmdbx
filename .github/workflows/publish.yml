@@ -26,7 +26,10 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          # The 11 SDK packs deterministically (DeterministicTimestamp below); the tests run on the 10 runtime
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Check version
         id: version
@@ -72,7 +75,12 @@ jobs:
 
       - name: Pack
         shell: bash
-        run: dotnet pack nmdbx/nmdbx.csproj --configuration Release --output "$RUNNER_TEMP/packages" -p:VersionSuffix="${{ steps.version.outputs.suffix }}"
+        run: |
+          set -euo pipefail
+          # The commit time for the zip entries instead of the time of packing, so packing is reproducible
+          dotnet pack nmdbx/nmdbx.csproj --configuration Release --output "$RUNNER_TEMP/packages" \
+            -p:VersionSuffix="${{ steps.version.outputs.suffix }}" \
+            -p:DeterministicTimestamp="$(git log -1 --pretty=%ct)"
 
       - name: Upload packages
         uses: actions/upload-artifact@v7

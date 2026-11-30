@@ -18,8 +18,9 @@ jobs:
         include:
           - { rid: linux-x64,   os: ubuntu-latest,    lib: libmdbx.so }
           - { rid: linux-arm64, os: ubuntu-24.04-arm, lib: libmdbx.so }
-          - { rid: win-x64,     os: windows-latest,   lib: mdbx.dll,  cmake_args: '-A x64' }
-          - { rid: win-arm64,   os: windows-11-arm,   lib: mdbx.dll,  cmake_args: '-A ARM64' }
+          # /Brepro: no PE link timestamp, so builds are reproducible
+          - { rid: win-x64,     os: windows-latest,   lib: mdbx.dll,  cmake_args: '-A x64',   repro_flags: /Brepro }
+          - { rid: win-arm64,   os: windows-11-arm,   lib: mdbx.dll,  cmake_args: '-A ARM64', repro_flags: /Brepro }
           - { rid: osx-arm64,   os: macos-latest,     lib: libmdbx.dylib }
     steps:
       - name: Checkout repository (with submodules)
@@ -30,8 +31,17 @@ jobs:
 
       - name: Build libmdbx
         shell: bash
+        env:
+          # Picked up by CMake as the initial compiler and linker flags
+          CFLAGS: ${{ matrix.repro_flags }}
+          CXXFLAGS: ${{ matrix.repro_flags }}
+          LDFLAGS: ${{ matrix.repro_flags }}
         run: |
           set -euo pipefail
+          # libmdbx embeds its build time: use the libmdbx commit time instead, so rebuilding
+          # the same libmdbx with the same toolchain gives the same bytes
+          export SOURCE_DATE_EPOCH="$(git -C "$GITHUB_WORKSPACE/libmdbx" log -1 --pretty=%ct)"
+
           # Staging area outside the repo: only the shared library is published
           INSTALL_ROOT="$RUNNER_TEMP/libmdbx-install"
           OUT="$RUNNER_TEMP/out"
