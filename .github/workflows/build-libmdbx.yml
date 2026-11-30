@@ -75,9 +75,11 @@ jobs:
               # -Brepro: no PE link timestamp, so builds are reproducible.
               # -Z7, not -Zi: debug info stays in each object file for the linker to merge in a fixed order,
               # instead of parallel compiles writing one shared PDB in whatever order they finish.
+              # -CGTHREADS:1: link-time code generation on several threads emits the PDB type records
+              # in whatever order the threads finish.
               # -DEBUG turns off -OPT:REF and -OPT:ICF, which Release builds use: turn them back on.
               export CFLAGS="-Brepro -Z7" CXXFLAGS="-Brepro -Z7"
-              export LDFLAGS="-Brepro -DEBUG -OPT:REF -OPT:ICF -SOURCELINK:$(cygpath -w "$RUNNER_TEMP/sourcelink.json")"
+              export LDFLAGS="-Brepro -CGTHREADS:1 -DEBUG -OPT:REF -OPT:ICF -SOURCELINK:$(cygpath -w "$RUNNER_TEMP/sourcelink.json")"
               ;;
           esac
 
