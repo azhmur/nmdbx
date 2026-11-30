@@ -12,13 +12,19 @@ permissions:
 
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: test (${{ matrix.rid }})
     runs-on: ${{ matrix.os }}
     strategy:
       # Let each platform report its own result
       fail-fast: false
+      # Keep in sync with the build matrix in build-libmdbx.yml
       matrix:
-        os: [ ubuntu-latest, windows-latest ]
+        include:
+          - { rid: linux-x64,   os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: win-x64,     os: windows-latest }
+          - { rid: win-arm64,   os: windows-11-arm }
+          - { rid: osx-arm64,   os: macos-latest }
     steps:
       # The libmdbx submodule isn't needed: tests use the binaries committed under nmdbx/runtimes
       - name: Checkout repository
