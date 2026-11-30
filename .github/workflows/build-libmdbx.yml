@@ -60,6 +60,9 @@ jobs:
               # which has to outlive the link for dsymutil to find it.
               export CFLAGS="-gdwarf-5 -gembed-source" CXXFLAGS="-gdwarf-5 -gembed-source"
               export LDFLAGS="-Wl,-object_path_lto,$RUNNER_TEMP/lto.o"
+              # The debug map records object file modification times, so builds are not reproducible:
+              # this makes the linker record zeros instead
+              export ZERO_AR_DATE=1
               ;;
             Windows)
               # PDBs can't hold sources: Source Link points them to the GitHub copy of libmdbx at the same commit
