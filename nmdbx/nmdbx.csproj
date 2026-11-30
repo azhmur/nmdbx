@@ -8,6 +8,35 @@
   </PropertyGroup>
 
   <PropertyGroup>
+    <PackageId>nmdbx</PackageId>
+    <!-- The package version is <libmdbx version>.<revision of the bindings over it>, e.g. 0.15.0.1 -->
+    <!-- The tag the libmdbx submodule is checked out at, without the "v"; publish.yml checks they match -->
+    <LibmdbxVersion>0.15.0</LibmdbxVersion>
+    <!-- Bump for every release over the same libmdbx version; reset to 1 when LibmdbxVersion changes -->
+    <NmdbxRevision>1</NmdbxRevision>
+    <VersionPrefix>$(LibmdbxVersion).$(NmdbxRevision)</VersionPrefix>
+    <Authors>Anatoly Zhmur</Authors>
+    <Description>.NET bindings for libmdbx, a fast, compact, embedded transactional key-value database. Includes native libmdbx builds for linux-x64, linux-arm64, win-x64, win-arm64 and osx-arm64.</Description>
+    <PackageTags>mdbx;libmdbx;lmdb;key-value;database;embedded</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/azhmur/nmdbx</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/azhmur/nmdbx</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Not every member, nor every parameter, needs a doc comment -->
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <PropertyGroup>
     <!-- The native library copied next to the assembly: the target RID if set, else the RID of the machine building -->
     <MdbxNativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</MdbxNativeRid>
     <MdbxNativeRid Condition="'$(MdbxNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</MdbxNativeRid>

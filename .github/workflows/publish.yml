@@ -1,0 +1,95 @@
+name: Publish NuGet package
+
+# Publishes on a version tag using nuget.org trusted publishing. The tag is "v" + the VersionPrefix
+# of nmdbx.csproj (<libmdbx version>.<revision>, e.g. v0.15.0.1), optionally with a prerelease
+# suffix (v0.15.0.2-beta.1).
+# No API key is stored: NuGet/login exchanges the GitHub OIDC token for a short-lived one.
+# Requires a trusted publishing policy on nuget.org for this repository and workflow file,
+# and the NUGET_USER secret holding the nuget.org user name (or organization) owning the policy.
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # Needed by NuGet/login to request the OIDC token
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREFIX="$(dotnet msbuild nmdbx/nmdbx.csproj -getProperty:VersionPrefix)"
+          LIBMDBX="$(dotnet msbuild nmdbx/nmdbx.csproj -getProperty:LibmdbxVersion)"
+
+          # The tag must be v<VersionPrefix>, optionally followed by -<prerelease suffix>
+          TAG="${GITHUB_REF_NAME#v}"
+          case "$TAG" in
+            "$PREFIX") SUFFIX="" ;;
+            "$PREFIX"-?*) SUFFIX="${TAG#"$PREFIX"-}" ;;
+            *) echo "::error::Tag $GITHUB_REF_NAME doesn't match version $PREFIX from nmdbx.csproj"; exit 1 ;;
+          esac
+
+          # The libmdbx submodule must be checked out at the v<LibmdbxVersion> tag
+          SUBMODULE="$(git ls-tree HEAD libmdbx | awk '{print $3}')"
+          URL="$(git config -f .gitmodules submodule.libmdbx.url)"
+          # An annotated tag's commit is on its ^{} line, a lightweight tag only has the plain line
+          TAGGED="$(git ls-remote "$URL" "refs/tags/v$LIBMDBX" "refs/tags/v$LIBMDBX^{}" | sort -k2 | awk 'END {print $1}')"
+          if [ "$SUBMODULE" != "$TAGGED" ]; then
+            echo "::error::libmdbx submodule is at $SUBMODULE, but libmdbx tag v$LIBMDBX is at ${TAGGED:-<missing>}"
+            exit 1
+          fi
+
+          echo "Publishing $TAG over libmdbx $LIBMDBX"
+          echo "suffix=$SUFFIX" >> "$GITHUB_OUTPUT"
+
+      - name: Check native binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep in sync with the build matrix in build-libmdbx.yml
+          for lib in linux-x64/native/libmdbx.so linux-arm64/native/libmdbx.so \
+                     win-x64/native/mdbx.dll win-arm64/native/mdbx.dll osx-arm64/native/libmdbx.dylib; do
+            test -s "nmdbx/runtimes/$lib" || { echo "::error::Missing nmdbx/runtimes/$lib"; exit 1; }
+          done
+
+      - name: Run tests
+        run: dotnet test --project nmdbx.Tests/nmdbx.Tests.csproj --configuration Release
+
+      - name: Pack
+        shell: bash
+        run: dotnet pack nmdbx/nmdbx.csproj --configuration Release --output "$RUNNER_TEMP/packages" -p:VersionSuffix="${{ steps.version.outputs.suffix }}"
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages/*
+
+      - name: NuGet login
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push to nuget.org
+        shell: bash
+        run: |
+          dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" \
+            --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
