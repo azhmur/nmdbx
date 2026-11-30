@@ -8,6 +8,12 @@ on:
       - '.github/workflows/build-libmdbx.yml'
   workflow_dispatch:
 
+# Runs commit the binaries they build: one at a time, or overlapping runs conflict on the push.
+# A newer run waits for the current one; of several waiting, only the newest is kept.
+concurrency:
+  group: build-libmdbx-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: build (${{ matrix.rid }})
