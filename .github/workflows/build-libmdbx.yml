@@ -1,0 +1,106 @@
+name: Build libmdbx
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'libmdbx'
+      - '.github/workflows/build-libmdbx.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: build (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64,   os: ubuntu-latest,    lib: libmdbx.so }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, lib: libmdbx.so }
+          - { rid: win-x64,     os: windows-latest,   lib: mdbx.dll,  cmake_args: '-A x64' }
+          - { rid: win-arm64,   os: windows-11-arm,   lib: mdbx.dll,  cmake_args: '-A ARM64' }
+          - { rid: osx-arm64,   os: macos-latest,     lib: libmdbx.dylib }
+    steps:
+      - name: Checkout repository (with submodules)
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - name: Build libmdbx
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Staging area outside the repo: only the shared library is published
+          INSTALL_ROOT="$RUNNER_TEMP/libmdbx-install"
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$INSTALL_ROOT" "$OUT"
+
+          cd "$GITHUB_WORKSPACE/libmdbx"
+          cmake -S . -B build ${{ matrix.cmake_args }} -DMDBX_BUILD_TOOLS=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel
+          cmake --install build --config Release --prefix "$INSTALL_ROOT"
+
+          # On Windows cmake --install only installs the import library, the DLL stays in the build tree
+          LIB="$(find build "$INSTALL_ROOT" -name '${{ matrix.lib }}' | head -n1)"
+          if [ -z "$LIB" ]; then
+            echo "${{ matrix.lib }} not found; candidates:"
+            find build "$INSTALL_ROOT" \( -iname '*.dll' -o -iname '*.so*' -o -iname '*.dylib' \)
+            exit 1
+          fi
+          echo "Using $LIB"
+          # -L dereferences versioned symlinks (libmdbx.so -> libmdbx.so.0.x)
+          cp -L "$LIB" "$OUT/${{ matrix.lib }}"
+          ls -la "$OUT"
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.rid }}
+          path: ${{ runner.temp }}/out/${{ matrix.lib }}
+          if-no-files-found: error
+
+  commit:
+    needs: build
+    # Commit whatever was built even if some platform failed
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Download binaries
+        uses: actions/download-artifact@v5
+        with:
+          pattern: native-*
+          path: ${{ runner.temp }}/native
+
+      - name: Copy binaries into nmdbx/runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in "$RUNNER_TEMP"/native/native-*; do
+            rid="${dir##*/native-}"
+            mkdir -p "nmdbx/runtimes/$rid/native"
+            cp "$dir"/* "nmdbx/runtimes/$rid/native/"
+          done
+          find nmdbx/runtimes -type f -exec ls -la {} +
+
+      - name: Commit and push built binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add nmdbx/runtimes
+          if git diff --cached --quiet; then
+            echo "No artifact changes to commit"
+            exit 0
+          fi
+          git commit -m "CI: build libmdbx binaries"
+          REF="${GITHUB_REF#refs/heads/}"
+          git pull --rebase origin "$REF"
+          git push origin "HEAD:refs/heads/$REF"

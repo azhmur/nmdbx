@@ -7,8 +7,15 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- The native library copied next to the assembly: the target RID if set, else the RID of the machine building -->
+    <MdbxNativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</MdbxNativeRid>
+    <MdbxNativeRid Condition="'$(MdbxNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</MdbxNativeRid>
+  </PropertyGroup>
+
   <ItemGroup>
-    <Content CopyToOutputDirectory="PreserveNewest" Include="runtimes/win-x64/native/mdbx.dll" Link="mdbx.dll" Pack="true" PackagePath="runtimes/win-x64/native/mdbx.dll" />
-    <Content CopyToOutputDirectory="PreserveNewest" Include="runtimes/linux-x64/native/libmdbx.so" Link="libmdbx.so" Pack="true" PackagePath="runtimes/linux-x64/native/libmdbx.so" />
+    <!-- Native libraries built by .github/workflows/build-libmdbx.yml; the package carries all of them -->
+    <None Include="runtimes/**/native/*" Pack="true" PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Update="runtimes/$(MdbxNativeRid)/native/*" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
