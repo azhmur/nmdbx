@@ -18,11 +18,16 @@ jobs:
         include:
           - { rid: linux-x64,   os: ubuntu-latest,    lib: libmdbx.so }
           - { rid: linux-arm64, os: ubuntu-24.04-arm, lib: libmdbx.so }
-          # -Brepro (/Brepro, spelled so Git Bash does not take it for a path): no PE link timestamp
-          - { rid: win-x64,     os: windows-latest,   lib: mdbx.dll,  cmake_args: '-A x64',   repro_flags: -Brepro }
-          - { rid: win-arm64,   os: windows-11-arm,   lib: mdbx.dll,  cmake_args: '-A ARM64', repro_flags: -Brepro }
+          - { rid: win-x64,     os: windows-latest,   lib: mdbx.dll,  cmake_args: '-A x64' }
+          - { rid: win-arm64,   os: windows-11-arm,   lib: mdbx.dll,  cmake_args: '-A ARM64' }
           - { rid: osx-arm64,   os: macos-latest,     lib: libmdbx.dylib }
     steps:
+      # Compile the sources byte-identical to the GitHub copy that Source Link points the PDB to,
+      # otherwise debuggers reject the downloaded files on checksum mismatch
+      - name: Keep LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - name: Checkout repository (with submodules)
         uses: actions/checkout@v5
         with:
@@ -31,21 +36,45 @@ jobs:
 
       - name: Build libmdbx
         shell: bash
-        env:
-          # Picked up by CMake as the initial compiler and linker flags
-          CFLAGS: ${{ matrix.repro_flags }}
-          CXXFLAGS: ${{ matrix.repro_flags }}
-          LDFLAGS: ${{ matrix.repro_flags }}
         run: |
           set -euo pipefail
           # libmdbx embeds its build time: use the libmdbx commit time instead, so rebuilding
           # the same libmdbx with the same toolchain gives the same bytes
           export SOURCE_DATE_EPOCH="$(git -C "$GITHUB_WORKSPACE/libmdbx" log -1 --pretty=%ct)"
 
-          # Staging area outside the repo: only the shared library is published
+          # Staging area outside the repo: only the shared library and its symbols are published
           INSTALL_ROOT="$RUNNER_TEMP/libmdbx-install"
           OUT="$RUNNER_TEMP/out"
           mkdir -p "$INSTALL_ROOT" "$OUT"
+
+          # Debug symbols and sources. CFLAGS/CXXFLAGS/LDFLAGS are CMake's initial flags; libmdbx itself
+          # adds -ggdb for GCC and Clang. Flags are spelled -X, not /X, so Git Bash doesn't take them for paths.
+          case "$RUNNER_OS" in
+            Linux)
+              # Clang, unlike GCC, can embed the sources into the DWARF of the .so
+              export CC=clang CXX=clang++
+              export CFLAGS="-gdwarf-5 -gembed-source" CXXFLAGS="-gdwarf-5 -gembed-source"
+              ;;
+            macOS)
+              # The sources go into the dSYM made below. With LTO the debug info is in the LTO object,
+              # which has to outlive the link for dsymutil to find it.
+              export CFLAGS="-gdwarf-5 -gembed-source" CXXFLAGS="-gdwarf-5 -gembed-source"
+              export LDFLAGS="-Wl,-object_path_lto,$RUNNER_TEMP/lto.o"
+              ;;
+            Windows)
+              # PDBs can't hold sources: Source Link points them to the GitHub copy of libmdbx at the same commit
+              COMMIT="$(git -C "$GITHUB_WORKSPACE/libmdbx" rev-parse HEAD)"
+              URL="https://raw.githubusercontent.com/Mithril-mine/libmdbx/$COMMIT"
+              curl -sfI "$URL/mdbx.c" > /dev/null || { echo "::error::libmdbx $COMMIT is not on GitHub: $URL"; exit 1; }
+              SRC="$(cygpath -w "$GITHUB_WORKSPACE/libmdbx")"
+              printf '{"documents":{"%s\\\\*":"%s/*"}}' "${SRC//\\/\\\\}" "$URL" > "$RUNNER_TEMP/sourcelink.json"
+              cat "$RUNNER_TEMP/sourcelink.json"
+              # -Brepro: no PE link timestamp, so builds are reproducible.
+              # -DEBUG turns off -OPT:REF and -OPT:ICF, which Release builds use: turn them back on.
+              export CFLAGS="-Brepro -Zi" CXXFLAGS="-Brepro -Zi"
+              export LDFLAGS="-Brepro -DEBUG -OPT:REF -OPT:ICF -SOURCELINK:$(cygpath -w "$RUNNER_TEMP/sourcelink.json")"
+              ;;
+          esac
 
           cd "$GITHUB_WORKSPACE/libmdbx"
           cmake -S . -B build ${{ matrix.cmake_args }} -DMDBX_BUILD_TOOLS=OFF -DCMAKE_BUILD_TYPE=Release
@@ -62,13 +91,30 @@ jobs:
           echo "Using $LIB"
           # -L dereferences versioned symlinks (libmdbx.so -> libmdbx.so.0.x)
           cp -L "$LIB" "$OUT/${{ matrix.lib }}"
-          ls -la "$OUT"
+
+          # Check the symbols and sources made it, by a string found only in the sources' license headers
+          has_sources() { grep -aq "SPDX-License-Identifier" "$1" || { echo "::error::No embedded sources in $1"; exit 1; }; }
+          case "$RUNNER_OS" in
+            Linux)
+              has_sources "$OUT/${{ matrix.lib }}"
+              ;;
+            macOS)
+              dsymutil "$OUT/${{ matrix.lib }}" -o "$OUT/${{ matrix.lib }}.dSYM"
+              has_sources "$OUT/${{ matrix.lib }}.dSYM/Contents/Resources/DWARF/${{ matrix.lib }}"
+              ;;
+            Windows)
+              cp "$(dirname "$LIB")/mdbx.pdb" "$OUT/"
+              grep -aq "raw.githubusercontent.com/Mithril-mine/libmdbx" "$OUT/mdbx.pdb" \
+                || { echo "::error::No Source Link in mdbx.pdb"; exit 1; }
+              ;;
+          esac
+          find "$OUT" -type f -exec ls -la {} +
 
       - name: Upload binary
         uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.rid }}
-          path: ${{ runner.temp }}/out/${{ matrix.lib }}
+          path: ${{ runner.temp }}/out/
           if-no-files-found: error
 
   commit:
@@ -94,8 +140,10 @@ jobs:
           set -euo pipefail
           for dir in "$RUNNER_TEMP"/native/native-*; do
             rid="${dir##*/native-}"
+            # Replace the whole folder, so symbols a build no longer makes don't linger
+            rm -rf "nmdbx/runtimes/$rid/native"
             mkdir -p "nmdbx/runtimes/$rid/native"
-            cp "$dir"/* "nmdbx/runtimes/$rid/native/"
+            cp -R "$dir"/. "nmdbx/runtimes/$rid/native/"
           done
           find nmdbx/runtimes -type f -exec ls -la {} +
 

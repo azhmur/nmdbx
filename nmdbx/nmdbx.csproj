@@ -27,8 +27,9 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Not every member, nor every parameter, needs a doc comment -->
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
-    <IncludeSymbols>true</IncludeSymbols>
-    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <!-- The PDB and the sources go inside nmdbx.dll, so no separate symbols package is needed -->
+    <DebugType>embedded</DebugType>
+    <EmbedAllSources>true</EmbedAllSources>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
@@ -43,8 +44,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Native libraries built by .github/workflows/build-libmdbx.yml; the package carries all of them -->
-    <None Include="runtimes/**/native/*" Pack="true" PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)" />
-    <None Update="runtimes/$(MdbxNativeRid)/native/*" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <!-- Native libraries and their symbols (mdbx.pdb, libmdbx.dylib.dSYM), built by .github/workflows/build-libmdbx.yml.
+         The package carries all of them, the output gets the ones for MdbxNativeRid. -->
+    <None Include="runtimes/**/*" Exclude="runtimes/$(MdbxNativeRid)/**" Pack="true" PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="runtimes/$(MdbxNativeRid)/native/**" Pack="true" PackagePath="runtimes/$(MdbxNativeRid)/native/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" Link="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
