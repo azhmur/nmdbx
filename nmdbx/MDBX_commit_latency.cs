@@ -3,33 +3,33 @@ using System.Text;
 
 namespace libmdbx;
 
-/** \brief Latency of commit stages in 1/65536 of seconds units.
+/* \brief Latency of commit stages in 1/65536 of seconds units.
  * \warning This structure may be changed in future releases.
  * \see mdbx_txn_commit_ex() */
 [StructLayout(LayoutKind.Sequential)]
 public struct MDBX_commit_latency
 {
-    /** \brief Duration of preparation (commit child transactions, update
+    /* \brief Duration of preparation (commit child transactions, update
      * table's records and cursors destroying). */
     public uint preparation;
-    /** \brief Duration of GC update by wall clock. */
+    /* \brief Duration of GC update by wall clock. */
     public uint gc_wallclock;
-    /** \brief Duration of internal audit if enabled. */
+    /* \brief Duration of internal audit if enabled. */
     public uint audit;
-    /** \brief Duration of writing dirty/modified data pages to a filesystem,
+    /* \brief Duration of writing dirty/modified data pages to a filesystem,
      * i.e. the summary duration of a `write()` syscalls during commit. */
     public uint write;
-    /** \brief Duration of syncing written data to the disk/storage, i.e.
+    /* \brief Duration of syncing written data to the disk/storage, i.e.
      * the duration of a `fdatasync()` or a `msync()` syscall during commit. */
     public uint sync;
-    /** \brief Duration of transaction ending (releasing resources). */
+    /* \brief Duration of transaction ending (releasing resources). */
     public uint ending;
-    /** \brief The total duration of a commit. */
+    /* \brief The total duration of a commit. */
     public uint whole;
-    /** \brief User-mode CPU time spent on GC update. */
+    /* \brief User-mode CPU time spent on GC update. */
     public uint gc_cputime;
 
-    /** \brief Information for GC profiling.
+    /* \brief Information for GC profiling.
      * \note This data is shared for all processes working with a given database and stored in LCK-file.
      *
      * Statistic is accumulated when all transactions are committed,
@@ -62,54 +62,54 @@ public struct MDBX_commit_latency
     [StructLayout(LayoutKind.Sequential)]
     public struct gc_prof_struct
     {
-        /** \brief The number of GC update iterations is greater than 1 if there were repeats/restarts. */
+        /* \brief The number of GC update iterations is greater than 1 if there were repeats/restarts. */
         public uint wloops;
-        /** \brief The number of iterations of merging GC items. */
+        /* \brief The number of iterations of merging GC items. */
         public uint coalescences;
-        /** \brief The number of previous reliable/stable committed points erased
+        /* \brief The number of previous reliable/stable committed points erased
          *  when working in \ref MDBX_UTTERLY_NOSYNC mode. */
         public uint wipes;
-        /** \brief The number of forced commits to disk to avoid the database growth
+        /* \brief The number of forced commits to disk to avoid the database growth
          *  when working outside of \ref MDBX_UTTERLY_NOSYNC mode. */
         public uint flushes;
-        /** \brief The number of accesses to the Handle-Slow-Readers mechanism to avoid void the database growth.
+        /* \brief The number of accesses to the Handle-Slow-Readers mechanism to avoid void the database growth.
          *  \see MDBX_hsr_func */
         public uint kicks;
 
-        /** \brief Number of slow/deep path GC search for the sake of placement user's data. */
+        /* \brief Number of slow/deep path GC search for the sake of placement user's data. */
         public uint work_counter;
-        /** \brief The time "by the wall clock" spent reading and searching inside the GC for the user's data. */
+        /* \brief The time "by the wall clock" spent reading and searching inside the GC for the user's data. */
         public uint work_rtime_monotonic;
-        /** \brief The CPU time in user mode spent for preparing pages taken from the GC for user data,
+        /* \brief The CPU time in user mode spent for preparing pages taken from the GC for user data,
          *  including paging ones from disk. */
         public uint work_xtime_cpu;
-        /** \brief The number of search iterations inside GC when allocating pages for the sake of user's data. */
+        /* \brief The number of search iterations inside GC when allocating pages for the sake of user's data. */
         public uint work_rsteps;
-        /** \brief The number of requests to allocate page sequences for the sake of user's data. */
+        /* \brief The number of requests to allocate page sequences for the sake of user's data. */
         public uint work_xpages;
-        /** \brief The number of page faults inside the GC when allocating and preparing pages for user's data. */
+        /* \brief The number of page faults inside the GC when allocating and preparing pages for user's data. */
         public uint work_majflt;
 
-        /** \brief The GC's slow path execution count is for the purposes of maintaining and updating the GC itself. */
+        /* \brief The GC's slow path execution count is for the purposes of maintaining and updating the GC itself. */
         public uint self_counter;
-        /** \brief The time "by the wall clock" spent reading and searching inside the GC
+        /* \brief The time "by the wall clock" spent reading and searching inside the GC
          *  for the purposes of maintaining and updating the GC itself. */
         public uint self_rtime_monotonic;
-        /** \brief The CPU time in user mode spent preparing pages taken from the GC for the purposes
+        /* \brief The CPU time in user mode spent preparing pages taken from the GC for the purposes
          *  of maintaining and updating the GC itself, including swapping from disk. */
         public uint self_xtime_cpu;
-        /** \brief The number of search iterations inside the GC when allocating pages for the purposes
+        /* \brief The number of search iterations inside the GC when allocating pages for the purposes
          *  of maintaining and updating the GC itself. */
         public uint self_rsteps;
-        /** \brief The number of page sequences allocation requests for the GC itself. */
+        /* \brief The number of page sequences allocation requests for the GC itself. */
         public uint self_xpages;
-        /** \brief The number of page faults within the GC when allocating and preparing pages for the GC itself. */
+        /* \brief The number of page faults within the GC when allocating and preparing pages for the GC itself. */
         public uint self_majflt;
-        /** \brief Metrics of the amount of work and cost of merging lists of pages. */
+        /* \brief Metrics of the amount of work and cost of merging lists of pages. */
         public pnl_merge_struct pnl_merge_work, pnl_merge_self;
-        /** \brief The maximum observed difference between the latest and oldest read MVCC-snapshots. */
+        /* \brief The maximum observed difference between the latest and oldest read MVCC-snapshots. */
         public uint max_reader_lag;
-        /** \brief The maximum noticed number of pages withheld from reclaimed due to reading old MVCC-snapshots. */
+        /* \brief The maximum noticed number of pages withheld from reclaimed due to reading old MVCC-snapshots. */
         public uint max_retained_pages;
     }
 

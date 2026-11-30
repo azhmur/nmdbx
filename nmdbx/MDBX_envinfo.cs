@@ -10,24 +10,24 @@ public unsafe struct MDBX_envinfo
 {
     public mi_geo_struct mi_geo;
 
-    public ulong mi_mapsize;                  /**< Size of the database memory map */
-    public ulong mi_dxb_fsize;                /**< Current database file size */
-    public ulong mi_dxb_fallocated;           /**< Space allocated for the database file in a filesystem */
-    public ulong mi_last_pgno;                /**< Number of the last used page */
-    public ulong mi_recent_txnid;             /**< ID of the last committed transaction */
-    public ulong mi_latter_reader_txnid;      /**< ID of the last reader transaction */
-    public ulong mi_self_latter_reader_txnid; /**< ID of the last reader transaction of this/current process */
+    public ulong mi_mapsize;                  /*< Size of the database memory map */
+    public ulong mi_dxb_fsize;                /*< Current database file size */
+    public ulong mi_dxb_fallocated;           /*< Space allocated for the database file in a filesystem */
+    public ulong mi_last_pgno;                /*< Number of the last used page */
+    public ulong mi_recent_txnid;             /*< ID of the last committed transaction */
+    public ulong mi_latter_reader_txnid;      /*< ID of the last reader transaction */
+    public ulong mi_self_latter_reader_txnid; /*< ID of the last reader transaction of this/current process */
     public fixed ulong mi_meta_txnid[3];
     public fixed ulong mi_meta_sign[3];
 
-    public uint mi_maxreaders;   /**< Total reader slots in the environment */
-    public uint mi_numreaders;   /**< Max reader slots used in the environment */
-    public uint mi_dxb_pagesize; /**< Database pagesize */
-    public uint mi_sys_pagesize; /**< System pagesize */
-    public uint mi_sys_upcblk;   /**< System "Unified Page Cache" block size */
-    public uint mi_sys_ioblk;    /**< Filesystem I/O block size */
+    public uint mi_maxreaders;   /*< Total reader slots in the environment */
+    public uint mi_numreaders;   /*< Max reader slots used in the environment */
+    public uint mi_dxb_pagesize; /*< Database pagesize */
+    public uint mi_sys_pagesize; /*< System pagesize */
+    public uint mi_sys_upcblk;   /*< System "Unified Page Cache" block size */
+    public uint mi_sys_ioblk;    /*< Filesystem I/O block size */
 
-    /** \brief A mostly unique ID that is regenerated on each boot.
+    /* \brief A mostly unique ID that is regenerated on each boot.
 
      As such it can be used to identify the local machine's current boot. MDBX
      uses such when open the database to determine whether rollback required to
@@ -37,25 +37,25 @@ public unsafe struct MDBX_envinfo
      relevant information is available from the system. */
     public mi_bootid_struct mi_bootid;
 
-    /** Bytes not explicitly synchronized to disk */
+    /* Bytes not explicitly synchronized to disk */
     public ulong mi_unsync_volume;
-    /** Current auto-sync threshold, see \ref mdbx_env_set_syncbytes(). */
+    /* Current auto-sync threshold, see \ref mdbx_env_set_syncbytes(). */
     public ulong mi_autosync_threshold;
-    /** Time since entering to a "dirty" out-of-sync state in units of 1/65536 of
+    /* Time since entering to a "dirty" out-of-sync state in units of 1/65536 of
      * second. In other words, this is the time since the last non-steady commit
      * or zero if it was steady. */
     public uint mi_since_sync_seconds16dot16;
-    /** Current auto-sync period in 1/65536 of second,
+    /* Current auto-sync period in 1/65536 of second,
      * see \ref mdbx_env_set_syncperiod(). */
     public uint mi_autosync_period_seconds16dot16;
-    /** Time since the last readers check in 1/65536 of second,
+    /* Time since the last readers check in 1/65536 of second,
      * see \ref mdbx_reader_check(). */
     public uint mi_since_reader_check_seconds16dot16;
-    /** Current environment mode.
+    /* Current environment mode.
      * The same as \ref mdbx_env_get_flags() returns. */
     public uint mi_mode;
 
-    /** Statistics of page operations.
+    /* Statistics of page operations.
      * \details Overall statistics of page operations of all (running, completed
      * and aborted) transactions in the current multi-process session (since the
      * first process opened the database after everyone had previously closed it).
@@ -132,11 +132,11 @@ public unsafe struct MDBX_envinfo
     [StructLayout(LayoutKind.Sequential)]
     public struct mi_geo_struct
     {
-        public ulong lower;   /**< Lower limit for datafile size */
-        public ulong upper;   /**< Upper limit for datafile size */
-        public ulong current; /**< Current datafile size */
-        public ulong shrink;  /**< Shrink threshold for datafile */
-        public ulong grow;    /**< Growth step for datafile */
+        public ulong lower;   /*< Lower limit for datafile size */
+        public ulong upper;   /*< Upper limit for datafile size */
+        public ulong current; /*< Current datafile size */
+        public ulong shrink;  /*< Shrink threshold for datafile */
+        public ulong grow;    /*< Growth step for datafile */
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -175,20 +175,20 @@ public unsafe struct MDBX_envinfo
     [StructLayout(LayoutKind.Sequential)]
     public struct mi_pgop_stat_struct
     {
-        public ulong newly;    /**< Quantity of a new pages added */
-        public ulong cow;      /**< Quantity of pages copied for update */
-        public ulong clone;    /**< Quantity of parent's dirty pages clones
+        public ulong newly;    /*< Quantity of a new pages added */
+        public ulong cow;      /*< Quantity of pages copied for update */
+        public ulong clone;    /*< Quantity of parent's dirty pages clones
                         for nested transactions */
-        public ulong split;    /**< Page splits */
-        public ulong merge;    /**< Page merges */
-        public ulong spill;    /**< Quantity of spilled dirty pages */
-        public ulong unspill;  /**< Quantity of unspilled/reloaded pages */
-        public ulong wops;     /**< Number of explicit write operations (not a pages)
+        public ulong split;    /*< Page splits */
+        public ulong merge;    /*< Page merges */
+        public ulong spill;    /*< Quantity of spilled dirty pages */
+        public ulong unspill;  /*< Quantity of unspilled/reloaded pages */
+        public ulong wops;     /*< Number of explicit write operations (not a pages)
                         to a disk */
-        public ulong prefault; /**< Number of prefault write operations (not a pages) */
-        public ulong mincore;  /**< Number of mincore() calls */
-        public ulong msync;    /**< Number of explicit msync-to-disk operations (not a pages) */
-        public ulong fsync;    /**< Number of explicit fsync-to-disk operations (not a pages) */
+        public ulong prefault; /*< Number of prefault write operations (not a pages) */
+        public ulong mincore;  /*< Number of mincore() calls */
+        public ulong msync;    /*< Number of explicit msync-to-disk operations (not a pages) */
+        public ulong fsync;    /*< Number of explicit fsync-to-disk operations (not a pages) */
     }
 
     // Can't be replaced with the built-in System.UInt128: LibraryImport refuses to marshal it

@@ -73,7 +73,7 @@ public static partial class Native
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_del(TxnSafeHandle txn, uint dbi, in MDBX_val key, nint data);
 
-    /** The entry is accessed by the library with atomic operations, so it must not be copied while shared by threads. */
+    /* The entry is accessed by the library with atomic operations, so it must not be copied while shared by threads. */
     [LibraryImport("mdbx")]
     public static partial MDBX_cache_result mdbx_cache_get(TxnSafeHandle txn, uint dbi, in MDBX_val key, out MDBX_val data, ref MDBX_cache_entry entry);
 
@@ -209,10 +209,10 @@ public static partial class Native
     public delegate int MDBX_hsr_func_posix(nint env, nint txn, int pid, nuint tid, ulong laggard, uint gap, nuint space,
         int retry);
 
-    /** The "don't change `logger`" value for mdbx_setup_debug() and mdbx_setup_debug_nofmt() */
+    /* The "don't change `logger`" value for mdbx_setup_debug() and mdbx_setup_debug_nofmt() */
     public const nint MDBX_LOGGER_DONTCHANGE = -1;
 
-    /** \brief Setups global log-level, debug options and logger for format string and `va_list`.
+    /* \brief Setups global log-level, debug options and logger for format string and `va_list`.
      *
      * The delegate must be kept alive while the logger is installed.
      * The `args` is a native `va_list`, which can't be consumed portably from .NET,
@@ -224,11 +224,11 @@ public static partial class Native
     [LibraryImport("mdbx")]
     public static partial int mdbx_setup_debug(MDBX_log_level log_level, MDBX_debug_flags debug_flags, MDBX_debug_func? logger);
 
-    /** Overload to pass \ref MDBX_LOGGER_DONTCHANGE as `logger`. */
+    /* Overload to pass \ref MDBX_LOGGER_DONTCHANGE as `logger`. */
     [LibraryImport("mdbx")]
     public static partial int mdbx_setup_debug(MDBX_log_level log_level, MDBX_debug_flags debug_flags, nint logger);
 
-    /** \brief Setups global log-level, debug options, buffer and logger for plain preformatted messages.
+    /* \brief Setups global log-level, debug options, buffer and logger for plain preformatted messages.
      *
      * The delegate must be kept alive, and `logger_buffer` must stay allocated at a fixed address,
      * while the logger is installed.

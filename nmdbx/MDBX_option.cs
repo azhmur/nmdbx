@@ -6,7 +6,7 @@ namespace libmdbx;
 
 public enum MDBX_option
 {
-    /** \brief Controls the maximum number of named tables for the environment.
+    /* \brief Controls the maximum number of named tables for the environment.
      *
      * \details By default only unnamed key-value table could used and
      * appropriate value should set by `MDBX_opt_max_db` to using any more named
@@ -16,7 +16,7 @@ public enum MDBX_option
      * \see mdbx_env_set_maxdbs() \see mdbx_env_get_maxdbs() */
     MDBX_opt_max_db,
 
-    /** \brief Defines the maximum number of threads/reader slots
+    /* \brief Defines the maximum number of threads/reader slots
      * for all processes interacting with the database.
      *
      * \details This defines the number of slots in the lock table that is used to
@@ -33,19 +33,19 @@ public enum MDBX_option
      * \see mdbx_env_set_maxreaders() \see mdbx_env_get_maxreaders() */
     MDBX_opt_max_readers,
 
-    /** \brief Controls interprocess/shared threshold to force flush the data
+    /* \brief Controls interprocess/shared threshold to force flush the data
      * buffers to disk, if \ref MDBX_SAFE_NOSYNC is used.
      *
      * \see mdbx_env_set_syncbytes() \see mdbx_env_get_syncbytes() */
     MDBX_opt_sync_bytes,
 
-    /** \brief Controls interprocess/shared relative period since the last
+    /* \brief Controls interprocess/shared relative period since the last
      * unsteady commit to force flush the data buffers to disk,
      * if \ref MDBX_SAFE_NOSYNC is used.
      * \see mdbx_env_set_syncperiod() \see mdbx_env_get_syncperiod() */
     MDBX_opt_sync_period,
 
-    /** \brief Controls the in-process limit to grow a list of reclaimed/recycled
+    /* \brief Controls the in-process limit to grow a list of reclaimed/recycled
      * page's numbers for finding a sequence of contiguous pages for large data
      * items.
      * \see MDBX_opt_gc_time_limit
@@ -66,7 +66,7 @@ public enum MDBX_option
      * to the current size of a database, which is usually sufficient for most cases. */
     MDBX_opt_rp_augment_limit,
 
-    /** \brief Controls the in-process limit to grow a cache of dirty
+    /* \brief Controls the in-process limit to grow a cache of dirty
      * pages for reuse in the current transaction.
      *
      * \details A `dirty page` refers to a page that has been updated in memory
@@ -79,7 +79,7 @@ public enum MDBX_option
      * the current process. Should be in the range 0..255, default is 64. */
     MDBX_opt_loose_limit,
 
-    /** \brief Controls the in-process limit of a pre-allocated memory items
+    /* \brief Controls the in-process limit of a pre-allocated memory items
      * for dirty pages.
      *
      * \details A `dirty page` refers to a page that has been updated in memory
@@ -93,7 +93,7 @@ public enum MDBX_option
      * inside the current process. Default is 1024. */
     MDBX_opt_dp_reserve_limit,
 
-    /** \brief Controls the in-process limit of dirty pages
+    /* \brief Controls the in-process limit of dirty pages
      * for a write transaction.
      *
      * \details A `dirty page` refers to a page that has been updated in memory
@@ -108,11 +108,11 @@ public enum MDBX_option
      * size, which the same ones are reported by \ref mdbx_get_sysraminfo(). */
     MDBX_opt_txn_dp_limit,
 
-    /** \brief Controls the in-process initial allocation size for dirty pages
+    /* \brief Controls the in-process initial allocation size for dirty pages
      * list of a write transaction. Default is 1024. */
     MDBX_opt_txn_dp_initial,
 
-    /** \brief Controls the in-process how maximal part of the dirty pages may be
+    /* \brief Controls the in-process how maximal part of the dirty pages may be
      * spilled when necessary.
      *
      * \details The `MDBX_opt_spill_max_denominator` defines the denominator for
@@ -128,7 +128,7 @@ public enum MDBX_option
      * dirty pages may be spilled when reached the condition described above. */
     MDBX_opt_spill_max_denominator,
 
-    /** \brief Controls the in-process how minimal part of the dirty pages should
+    /* \brief Controls the in-process how minimal part of the dirty pages should
      * be spilled when necessary.
      *
      * \details The `MDBX_opt_spill_min_denominator` defines the denominator for
@@ -144,7 +144,7 @@ public enum MDBX_option
      * should be spilled when reached the condition described above. */
     MDBX_opt_spill_min_denominator,
 
-    /** \brief Controls the in-process how much of the parent transaction dirty
+    /* \brief Controls the in-process how much of the parent transaction dirty
      * pages will be spilled while start each child transaction.
      *
      * \details The `MDBX_opt_spill_parent4child_denominator` defines the
@@ -167,7 +167,7 @@ public enum MDBX_option
      * transactions, that correspond historically behaviour. */
     MDBX_opt_spill_parent4child_denominator,
 
-    /** \brief Controls the in-process threshold of semi-empty pages merge.
+    /* \brief Controls the in-process threshold of semi-empty pages merge.
      * \details This option controls the in-process threshold of minimum page
      * fill, as used space of percentage of a page. Neighbour pages emptier than
      * this value are candidates for merging. The threshold value is specified
@@ -179,7 +179,7 @@ public enum MDBX_option
      * \see MDBX_opt_prefer_waf_insteadof_balance */
     MDBX_opt_merge_threshold,
 
-    /** \brief Controls the choosing between use write-through disk writes and
+    /* \brief Controls the choosing between use write-through disk writes and
      * usual ones with followed flush by the `fdatasync()` syscall.
      * \details Depending on the operating system, storage subsystem
      * characteristics and the use case, higher performance can be achieved by
@@ -207,12 +207,12 @@ public enum MDBX_option
      * be used for switching to write-and-flush. */
     MDBX_opt_writethrough_threshold,
 
-    /** \brief Controls prevention of page-faults of reclaimed and allocated pages
+    /* \brief Controls prevention of page-faults of reclaimed and allocated pages
      * in the \ref MDBX_WRITEMAP mode by clearing ones through file handle before
      * touching. */
     MDBX_opt_prefault_write_enable,
 
-    /** \brief Controls the in-process spending time limit of searching consecutive pages inside GC.
+    /* \brief Controls the in-process spending time limit of searching consecutive pages inside GC.
      * \see MDBX_opt_rp_augment_limit
      *
      * \details Sets the time limit in 1/65536 fractions of a second that can be spent during a writing transaction
@@ -231,7 +231,7 @@ public enum MDBX_option
      * processing will be limited mainly by a time spent. */
     MDBX_opt_gc_time_limit,
 
-    /** \brief Controls the choice between striving for uniformity of page filling/density, either for reducing the number
+    /* \brief Controls the choice between striving for uniformity of page filling/density, either for reducing the number
      * of modified and written-to-filesystem pages.
      *
      * \details After deletion operations, pages containing less than the minimum number of keys, or those emptied before
@@ -253,7 +253,7 @@ public enum MDBX_option
      * \see MDBX_opt_merge_threshold */
     MDBX_opt_prefer_waf_insteadof_balance,
 
-    /** \brief Specifies the maximum size of nested pages used to accommodate a small number of
+    /* \brief Specifies the maximum size of nested pages used to accommodate a small number of
      * multi-values associated with a single key.
      *
      * Using nested pages, instead of putting values on separate pages of a nested tree, allows to reduce the amount of
@@ -267,14 +267,14 @@ public enum MDBX_option
      * default is 100% (65535). */
     MDBX_opt_subpage_limit,
 
-    /** \brief Sets the minimum amount of free space on a leaf page in the absence of which the nested pages are
+    /* \brief Sets the minimum amount of free space on a leaf page in the absence of which the nested pages are
      * placed in a separate tree.
      *
      * The option value is specified in units of 1/65536 of the page size: minimal 0, maximal 100% (65535),
      * default is 0. */
     MDBX_opt_subpage_room_threshold,
 
-    /** \brief Sets the minimum amount of free space on the main page, if available, to reserve space in the subpage.
+    /* \brief Sets the minimum amount of free space on the main page, if available, to reserve space in the subpage.
      *
      * If there is not enough free space on a leaf page, then the nested page will be the minimum size. In turn, if there
      * is no reserve in the nested page, each addition of elements to it will require the reform of a leaf page with
@@ -288,13 +288,13 @@ public enum MDBX_option
      * default is 42% (27525). */
     MDBX_opt_subpage_reserve_prereq,
 
-    /** \brief Sets the limit for reserving space on nested pages.
+    /* \brief Sets the limit for reserving space on nested pages.
      *
      * The option value is specified in units of 1/65536 of the page size: minimal 0, maximal 100% (65535),
      * default is 4.2% (2753). */
     MDBX_opt_subpage_reserve_limit,
 
-    /** \brief Sets the space reservation in 1/65536 of page size when splitting page along the edge.
+    /* \brief Sets the space reservation in 1/65536 of page size when splitting page along the edge.
      *
      * By default, pages are split along the edges when multiple entries are inserted strictly in ascending or descending
      * (in reverse) order, as this leads to dense page filling in the case of mass ordered inserts and, consequently, to a
@@ -316,7 +316,7 @@ public enum MDBX_option
      * default is 0. */
     MDBX_opt_split_reserve,
 
-    /** \brief Sets threshold in bytes for preliminary flush/sync operation without holding a transaction lock.
+    /* \brief Sets threshold in bytes for preliminary flush/sync operation without holding a transaction lock.
      *
      * A preparatory data flush/sync operation could be performed if \ref mdbx_env_sync_poll() or \ref mdbx_env_sync_ex()
      * from a thread that does not own the write transaction. Such a preliminary operation will push the bulk of the data
@@ -335,7 +335,7 @@ public enum MDBX_option
      * The option value is specified in bytes: minimal 1, maximal 2147483648 (2 GiB), default is 256 KiB. */
     MDBX_opt_presync_threshold,
 
-    /** \brief Sets the minimal period between attempts to shrink the database file.
+    /* \brief Sets the minimal period between attempts to shrink the database file.
      *
      * Shrinking the file is not always possible right away. In particular, on Windows the file cannot be truncated while
      * it is mapped by another process or while a read transaction of the current process holds the corresponding lock,

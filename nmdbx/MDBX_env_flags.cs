@@ -9,14 +9,14 @@ public enum MDBX_env_flags : uint
 {
     MDBX_ENV_DEFAULTS = 0,
 
-    /** Extra validation of DB structure and pages content.
+    /* Extra validation of DB structure and pages content.
      *
      * The `MDBX_VALIDATION` enabled the simple safe/careful mode for working
      * with damaged or untrusted DB. However, a notable performance
      * degradation should be expected. */
     MDBX_VALIDATION = 0x00002000,
 
-    /** No environment directory.
+    /* No environment directory.
      *
      * By default, MDBX creates its environment in a directory whose pathname is
      * given in path, and creates its data and lock files under that directory.
@@ -34,7 +34,7 @@ public enum MDBX_env_flags : uint
      * automatically. */
     MDBX_NOSUBDIR = 0x4000,
 
-    /** Read only mode.
+    /* Read only mode.
      *
      * Open the environment in read-only mode. No write operations will be
      * allowed. MDBX will still modify the lock file - except on read-only
@@ -52,7 +52,7 @@ public enum MDBX_env_flags : uint
      */
     MDBX_RDONLY = 0x20000,
 
-    /** Open environment in exclusive/monopolistic mode.
+    /* Open environment in exclusive/monopolistic mode.
      *
      * `MDBX_EXCLUSIVE` flag can be used as a replacement for `MDB_NOLOCK`,
      * which don't supported by MDBX.
@@ -82,7 +82,7 @@ public enum MDBX_env_flags : uint
      */
     MDBX_EXCLUSIVE = 0x400000,
 
-    /** Using database/environment which already opened by another process(es).
+    /* Using database/environment which already opened by another process(es).
      *
      * The `MDBX_ACCEDE` flag is useful to avoid \ref MDBX_INCOMPATIBLE error
      * while opening a database/environment which is already used by another
@@ -97,7 +97,7 @@ public enum MDBX_env_flags : uint
      * read-only mode. */
     MDBX_ACCEDE = 0x40000000,
 
-    /** Map data into memory with write permission.
+    /* Map data into memory with write permission.
      *
      * Use a writeable memory map unless \ref MDBX_RDONLY is set. This uses fewer
      * mallocs and requires much less work for tracking database pages, but
@@ -128,7 +128,7 @@ public enum MDBX_env_flags : uint
      */
     MDBX_WRITEMAP = 0x80000,
 
-    /** Unlinks transactions from threads as much as possible.
+    /* Unlinks transactions from threads as much as possible.
      *
      * This option is intended for applications that multiplex multiple user-defined lightweight execution threads across
      * separate operating system threads, such as in the GoLang and Rust runtimes. It is also recommended for such
@@ -178,11 +178,11 @@ public enum MDBX_env_flags : uint
      * This flag takes effect when the environment is opened and cannot be changed after. */
     MDBX_NOSTICKYTHREADS = 0x200000,
 
-    /** \deprecated Please use \ref MDBX_NOSTICKYTHREADS instead. */
+    /* \deprecated Please use \ref MDBX_NOSTICKYTHREADS instead. */
     [Obsolete]
     MDBX_NOTLS = MDBX_NOSTICKYTHREADS,
 
-    /** Don't do readahead.
+    /* Don't do readahead.
      *
      * Turn off readahead. Most operating systems perform readahead on read
      * requests by default. This option turns it off if the OS supports it.
@@ -203,7 +203,7 @@ public enum MDBX_env_flags : uint
      */
     MDBX_NORDAHEAD = 0x800000,
 
-    /** Don't initialize malloc'ed memory before writing to datafile.
+    /* Don't initialize malloc'ed memory before writing to datafile.
      *
      * Don't initialize malloc'ed memory before writing to unused spaces in the
      * data file. By default, memory for pages written to the data file is
@@ -226,7 +226,7 @@ public enum MDBX_env_flags : uint
      * This flag may be changed at any time using `mdbx_env_set_flags()`. */
     MDBX_NOMEMINIT = 0x1000000,
 
-    /** Aims to coalesce a Garbage Collection items.
+    /* Aims to coalesce a Garbage Collection items.
      * \deprecated Always enabled since v0.12 and deprecated since v0.13.
      *
      * With `MDBX_COALESCE` flag MDBX will aims to coalesce items while recycling
@@ -240,7 +240,7 @@ public enum MDBX_env_flags : uint
     [Obsolete]
     MDBX_COALESCE = 0x2000000,
 
-    /** LIFO policy for recycling a Garbage Collection items.
+    /* LIFO policy for recycling a Garbage Collection items.
      *
      * `MDBX_LIFORECLAIM` flag turns on LIFO policy for recycling a Garbage
      * Collection items, instead of FIFO by default. On systems with a disk
@@ -264,11 +264,11 @@ public enum MDBX_env_flags : uint
      * This flag may be changed at any time using mdbx_env_set_flags(). */
     MDBX_LIFORECLAIM = 0x4000000,
 
-    /** Debugging option, fill/perturb released pages. */
+    /* Debugging option, fill/perturb released pages. */
     MDBX_PAGEPERTURB = 0x8000000,
 
     /* SYNC MODES****************************************************************/
-    /** \defgroup sync_modes SYNC MODES
+    /* \defgroup sync_modes SYNC MODES
      *
      * \attention Using any combination of \ref MDBX_SAFE_NOSYNC, \ref
      * MDBX_NOMETASYNC and especially \ref MDBX_UTTERLY_NOSYNC is always a deal to
@@ -320,7 +320,7 @@ public enum MDBX_env_flags : uint
      *
      * @{ */
 
-    /** Default robust and durable sync mode.
+    /* Default robust and durable sync mode.
      *
      * Metadata is written and flushed to disk after a data is written and
      * flushed, which guarantees the integrity of the database in the event
@@ -331,7 +331,7 @@ public enum MDBX_env_flags : uint
      * in [Miranda NG](https://www.miranda-ng.org/) messenger. */
     MDBX_SYNC_DURABLE = 0,
 
-    /** Don't sync the meta-page after commit.
+    /* Don't sync the meta-page after commit.
      *
      * Flush system buffers to disk only once per transaction commit, omit the
      * metadata flush. Defer that until the system flushes files to disk,
@@ -349,7 +349,7 @@ public enum MDBX_env_flags : uint
      * particular write transaction. \see sync_modes */
     MDBX_NOMETASYNC = 0x40000,
 
-    /** Don't sync anything but keep previous steady commits.
+    /* Don't sync anything but keep previous steady commits.
      *
      * Like \ref MDBX_UTTERLY_NOSYNC the `MDBX_SAFE_NOSYNC` flag disable similarly
      * flush system buffers to disk when committing a transaction. But there is a
@@ -400,7 +400,7 @@ public enum MDBX_env_flags : uint
      * particular write transaction. */
     MDBX_SAFE_NOSYNC = 0x10000,
 
-    /** \deprecated Please use \ref MDBX_SAFE_NOSYNC instead of `MDBX_MAPASYNC`.
+    /* \deprecated Please use \ref MDBX_SAFE_NOSYNC instead of `MDBX_MAPASYNC`.
      *
      * Since version 0.9.x the `MDBX_MAPASYNC` is deprecated and has the same
      * effect as \ref MDBX_SAFE_NOSYNC with \ref MDBX_WRITEMAP. This just API
@@ -408,7 +408,7 @@ public enum MDBX_env_flags : uint
     [Obsolete]
     MDBX_MAPASYNC = MDBX_SAFE_NOSYNC,
 
-    /** Don't sync anything and wipe previous steady commits.
+    /* Don't sync anything and wipe previous steady commits.
      *
      * Don't flush system buffers to disk when committing a transaction. This
      * optimization means a system crash can corrupt the database, if buffers are
@@ -451,5 +451,5 @@ public enum MDBX_env_flags : uint
      * \ref mdbx_txn_begin() for particular write transaction. \see sync_modes */
     MDBX_UTTERLY_NOSYNC = MDBX_SAFE_NOSYNC | 0x100000,
 
-    /** end of sync_modes @} */
+    /* end of sync_modes @} */
 }

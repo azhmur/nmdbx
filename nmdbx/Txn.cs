@@ -321,7 +321,7 @@ public sealed class Txn : IDisposable
 
     /// <summary>
     /// Same as <see cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>, but uses the cache entry
-    /// of the key. See <see cref="GetCached"/> for details.
+    /// of the key. See <see cref="GetCached(MapHandle, ReadOnlySpan{byte}, ref MDBX_cache_entry, bool)"/> for details.
     /// </summary>
     /// <param name="status">How the cache entry was used to get the result.</param>
     /// <remarks><inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})" path="/remarks/node()"/></remarks>

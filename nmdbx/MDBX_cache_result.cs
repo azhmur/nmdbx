@@ -6,9 +6,9 @@ namespace libmdbx;
 [StructLayout(LayoutKind.Sequential)]
 public struct MDBX_cache_result
 {
-    /** The error code of getting data same as from mdbx_get(). */
+    /* The error code of getting data same as from mdbx_get(). */
     public MDBX_error errcode;
 
-    /** The result of cache operation. */
+    /* The result of cache operation. */
     public MDBX_cache_status status;
 }
