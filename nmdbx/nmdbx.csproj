@@ -18,7 +18,8 @@
     <Authors>Anatoly Zhmur</Authors>
     <Description>.NET bindings for libmdbx, a fast, compact, embedded transactional key-value database. Includes native libmdbx builds for linux-x64, linux-arm64, win-x64, win-arm64 and osx-arm64.</Description>
     <PackageTags>mdbx;libmdbx;lmdb;key-value;database;embedded</PackageTags>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <!-- The same license as libmdbx, whose binaries the package redistributes -->
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/azhmur/nmdbx</PackageProjectUrl>
     <RepositoryUrl>https://github.com/azhmur/nmdbx</RepositoryUrl>
@@ -35,6 +36,8 @@
 
   <ItemGroup>
     <None Include="../README.md" Pack="true" PackagePath="/" />
+    <!-- Apache-2.0 requires shipping the NOTICE of libmdbx along with its binaries -->
+    <None Include="../NOTICE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
 
   <PropertyGroup>

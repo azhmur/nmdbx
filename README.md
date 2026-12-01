@@ -15,3 +15,7 @@ Package versions follow libmdbx: `0.15.0.N` is the N-th release of the bindings 
 - [mdbx.NET](https://github.com/wangjia184/mdbx.NET): the oldest binding, published on NuGet as [`mdbx.NET`](https://www.nuget.org/packages/mdbx.NET); not updated since 2018.
 - [Libmdbx.Net](https://github.com/igor-sidorovich/Libmdbx.Net)
 - [libmdbx-dotnet](https://github.com/Mithril-mine/libmdbx-dotnet): P/Invoke bindings with a high-level API (documentation in Russian).
+
+## License
+
+[Apache License 2.0](LICENSE.txt), the same as libmdbx. The package includes libmdbx binaries; see [NOTICE.txt](NOTICE.txt) for its notice.
