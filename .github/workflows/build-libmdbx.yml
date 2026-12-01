@@ -138,8 +138,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The branch tip, not the commit that started the run: an earlier run may have committed
+      # binaries since, and rebasing over those would conflict
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref }}
 
       - name: Download binaries
         uses: actions/download-artifact@v8
