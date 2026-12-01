@@ -2,13 +2,18 @@
 
 .NET bindings for [libmdbx](https://libmdbx.dqdkfa.ru), a fast, compact, embedded transactional key-value database.
 
-Targets .NET 10 and ships native libmdbx builds for `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64` and `osx-arm64`.
+Targets .NET 10 and .NET 8, and ships native libmdbx builds for `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64` and `osx-arm64`.
 
 ```
 dotnet add package nmdbx
 ```
 
 Package versions follow libmdbx: `0.15.0.N` is the N-th release of the bindings over libmdbx 0.15.0.
+
+On C# 12, the default language version of .NET 8 projects, `txn.OpenMap(null)`, `CreateMap(null)` and
+`OpenMapAccede(null)` don't compile, since `null` matches both the string and the binary-name overloads. Open the main
+map with `txn.OpenMap()`, or cast the name: `txn.OpenMapAccede((string?)null)`. C# 13 and later pick the string
+overload.
 
 ## API and examples
 

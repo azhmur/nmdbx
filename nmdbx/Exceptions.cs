@@ -4,7 +4,11 @@ namespace libmdbx;
 
 internal static class Exceptions
 {
+#if NET9_0_OR_GREATER
     private static readonly Lock strErrorLock = new();
+#else
+    private static readonly object strErrorLock = new();
+#endif
 
     // The system error codes, which differ between the platforms.
     internal static readonly MDBX_error ENODATA = (MDBX_error)(OperatingSystem.IsWindows() ? 38 : 61);

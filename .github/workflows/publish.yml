@@ -28,6 +28,7 @@ jobs:
         with:
           # The 11 SDK packs deterministically (DeterministicTimestamp below); the tests run on the 10 runtime
           dotnet-version: |
+            8.0.x
             10.0.x
             11.0.x
 
