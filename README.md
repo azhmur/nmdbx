@@ -22,6 +22,7 @@ the C++ API or its documentation, the same concepts map directly:
 | `env.start_read()`, `env.start_write()`        | `env.StartRead()`, `env.StartWrite()`        |
 | `txn.create_map()`, `txn.open_map()`           | `txn.CreateMap()`, `txn.OpenMap()`           |
 | `txn.insert()`, `txn.upsert()`, `txn.get()`    | `txn.Insert()`, `txn.Upsert()`, `txn.Get()`  |
+| `txn.insert_reserve()`, `upsert_reserve()`     | `txn.InsertReserve()`, `UpsertReserve()`     |
 | `txn.open_cursor()`                            | `txn.OpenCursor()`                           |
 | `mdbx::key_mode`, `mdbx::value_mode`           | `KeyMode`, `ValueMode`                       |
 | `mdbx::exception` subclasses                   | `MdbxException` subclasses                   |

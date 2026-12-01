@@ -545,6 +545,120 @@ public sealed class Txn : IDisposable
         MDBX_put_flags flags = default)
         => this.Replace(map, EncodeKey(key), value, flags);
 
+    // Reserving writes, which return the space for the value in the database to fill in, avoiding a copy.
+    // Same as the *_reserve() methods of the C++ API, using MDBX_RESERVE.
+
+    /// <summary>
+    /// Inserts a new key with a value of the given length and returns the space of the value to fill in.
+    /// Same as <c>insert_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// The returned span points into the database. Fill it before the next update made through the transaction or
+    /// any of its cursors, and before the transaction ends. Its initial contents are unspecified.
+    /// Maps with multiple values per key (<see cref="ValueMode"/> other than <see cref="ValueMode.Single"/>)
+    /// don't support reserving.
+    /// </remarks>
+    /// <exception cref="KeyExistsException">The key already exists.</exception>
+    public Span<byte> InsertReserve(MapHandle map, scoped ReadOnlySpan<byte> key, int length)
+    {
+        Exceptions.ThrowOnError(this.PutReserve(map, key, length, MDBX_put_flags.MDBX_NOOVERWRITE, out var value));
+        return value;
+    }
+
+    /// <inheritdoc cref="InsertReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> InsertReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length)
+        => this.InsertReserve(map, EncodeKey(key), length);
+
+    /// <summary>
+    /// Same as <c>InsertReserve</c>, but doesn't fail if the key already exists.
+    /// Same as <c>try_insert_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="InsertReserve(MapHandle, ReadOnlySpan{byte}, int)" path="/remarks/node()"/></remarks>
+    /// <returns>false if the key already exists, then <paramref name="value"/> is empty and nothing is written.</returns>
+    public bool TryInsertReserve(MapHandle map, scoped ReadOnlySpan<byte> key, int length, out Span<byte> value)
+        => TryResult(this.PutReserve(map, key, length, MDBX_put_flags.MDBX_NOOVERWRITE, out value),
+            MDBX_error.MDBX_KEYEXIST, ref value);
+
+    /// <inheritdoc cref="TryInsertReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryInsertReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length, out Span<byte> value)
+        => this.TryInsertReserve(map, EncodeKey(key), length, out value);
+
+    /// <summary>
+    /// Inserts the key or overwrites its value with a value of the given length, and returns the space of the value
+    /// to fill in. Same as <c>upsert_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="InsertReserve(MapHandle, ReadOnlySpan{byte}, int)" path="/remarks/node()"/></remarks>
+    public Span<byte> UpsertReserve(MapHandle map, scoped ReadOnlySpan<byte> key, int length)
+    {
+        Exceptions.ThrowOnError(this.PutReserve(map, key, length, MDBX_put_flags.MDBX_UPSERT, out var value));
+        return value;
+    }
+
+    /// <inheritdoc cref="UpsertReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpsertReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length)
+        => this.UpsertReserve(map, EncodeKey(key), length);
+
+    /// <summary>
+    /// Overwrites the value of an existing key with a value of the given length, and returns the space of the value
+    /// to fill in. Same as <c>update_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="InsertReserve(MapHandle, ReadOnlySpan{byte}, int)" path="/remarks/node()"/></remarks>
+    /// <exception cref="NotFoundException">The key is not found.</exception>
+    public Span<byte> UpdateReserve(MapHandle map, scoped ReadOnlySpan<byte> key, int length)
+    {
+        Exceptions.ThrowOnError(this.PutReserve(map, key, length, MDBX_put_flags.MDBX_CURRENT, out var value));
+        return value;
+    }
+
+    /// <inheritdoc cref="UpdateReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpdateReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length)
+        => this.UpdateReserve(map, EncodeKey(key), length);
+
+    /// <summary>
+    /// Same as <c>UpdateReserve</c>, but doesn't fail if the key is not found.
+    /// Same as <c>try_update_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="InsertReserve(MapHandle, ReadOnlySpan{byte}, int)" path="/remarks/node()"/></remarks>
+    /// <returns>false if the key is not found, then <paramref name="value"/> is empty and nothing is written.</returns>
+    public bool TryUpdateReserve(MapHandle map, scoped ReadOnlySpan<byte> key, int length, out Span<byte> value)
+        => TryResult(this.PutReserve(map, key, length, MDBX_put_flags.MDBX_CURRENT, out value),
+            MDBX_error.MDBX_NOTFOUND, ref value);
+
+    /// <inheritdoc cref="TryUpdateReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryUpdateReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length, out Span<byte> value)
+        => this.TryUpdateReserve(map, EncodeKey(key), length, out value);
+
+    private unsafe MDBX_error PutReserve(MapHandle map, scoped ReadOnlySpan<byte> key, int length, MDBX_put_flags flags,
+        out Span<byte> value)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+
+        fixed (byte* keyPtr = key)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var valSpan = new MDBX_val(null, (nuint)length);
+
+            var errorCode = Native.mdbx_put_ref(this.handle, map.Dbi, in keySpan, ref valSpan,
+                flags | MDBX_put_flags.MDBX_RESERVE);
+
+            value = errorCode == MDBX_error.MDBX_SUCCESS ? valSpan.AsWritableSpan() : default;
+            return errorCode;
+        }
+    }
+
+    /// <summary>Returns false for the expected "already exists" or "not found" error, and throws for the others.</summary>
+    internal static bool TryResult(MDBX_error errorCode, MDBX_error falseCode, ref Span<byte> value)
+    {
+        if (errorCode == falseCode)
+        {
+            value = default;
+            return false;
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+        return true;
+    }
+
     // Overloads for integer keys of maps with KeyMode.Ordinal, which are stored in the native byte order.
 
     /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})"/>
@@ -596,6 +710,46 @@ public sealed class Txn : IDisposable
     /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Replace(MapHandle map, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Replace(map, IntegerKey.AsBytes(in key), value, flags);
+
+    /// <inheritdoc cref="InsertReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> InsertReserve(MapHandle map, uint key, int length)
+        => this.InsertReserve(map, IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="InsertReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> InsertReserve(MapHandle map, ulong key, int length)
+        => this.InsertReserve(map, IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="TryInsertReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryInsertReserve(MapHandle map, uint key, int length, out Span<byte> value)
+        => this.TryInsertReserve(map, IntegerKey.AsBytes(in key), length, out value);
+
+    /// <inheritdoc cref="TryInsertReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryInsertReserve(MapHandle map, ulong key, int length, out Span<byte> value)
+        => this.TryInsertReserve(map, IntegerKey.AsBytes(in key), length, out value);
+
+    /// <inheritdoc cref="UpsertReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpsertReserve(MapHandle map, uint key, int length)
+        => this.UpsertReserve(map, IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="UpsertReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpsertReserve(MapHandle map, ulong key, int length)
+        => this.UpsertReserve(map, IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="UpdateReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpdateReserve(MapHandle map, uint key, int length)
+        => this.UpdateReserve(map, IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="UpdateReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpdateReserve(MapHandle map, ulong key, int length)
+        => this.UpdateReserve(map, IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="TryUpdateReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryUpdateReserve(MapHandle map, uint key, int length, out Span<byte> value)
+        => this.TryUpdateReserve(map, IntegerKey.AsBytes(in key), length, out value);
+
+    /// <inheritdoc cref="TryUpdateReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryUpdateReserve(MapHandle map, ulong key, int length, out Span<byte> value)
+        => this.TryUpdateReserve(map, IntegerKey.AsBytes(in key), length, out value);
 
     /// <summary>Commits the transaction.</summary>
     public void Commit()

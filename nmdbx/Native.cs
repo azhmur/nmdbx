@@ -86,6 +86,10 @@ public static partial class Native
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_put(TxnSafeHandle txn, uint dbi, in MDBX_val key, in MDBX_val data, MDBX_put_flags flags);
 
+    /// <summary>Same as <see cref="mdbx_put"/>, but the data is also an output, as <see cref="MDBX_put_flags.MDBX_RESERVE"/> needs.</summary>
+    [LibraryImport("mdbx", EntryPoint = "mdbx_put")]
+    internal static partial MDBX_error mdbx_put_ref(TxnSafeHandle txn, uint dbi, in MDBX_val key, ref MDBX_val data, MDBX_put_flags flags);
+
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_replace(TxnSafeHandle txn, uint dbi, in MDBX_val key,
         in MDBX_val newData, ref MDBX_val oldData, MDBX_put_flags flags);

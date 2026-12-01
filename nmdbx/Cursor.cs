@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 
 namespace libmdbx;
 
@@ -616,6 +616,159 @@ public sealed class Cursor : IDisposable
     /// <inheritdoc cref="Put(ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(IntegerKey.AsBytes(in key), value, flags);
+
+    // Reserving writes, which return the space for the value in the database to fill in, avoiding a copy.
+    // Same as the *_reserve() methods of the C++ API, using MDBX_RESERVE. The cursor is positioned at the written item.
+
+    /// <summary>
+    /// Inserts a new key with a value of the given length and returns the space of the value to fill in.
+    /// Same as <c>insert_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// The returned span points into the database. Fill it before the next update made through the transaction or
+    /// any of its cursors, and before the transaction ends. Its initial contents are unspecified.
+    /// Maps with multiple values per key (<see cref="ValueMode"/> other than <see cref="ValueMode.Single"/>)
+    /// don't support reserving.
+    /// </remarks>
+    /// <exception cref="KeyExistsException">The key already exists.</exception>
+    public Span<byte> InsertReserve(scoped ReadOnlySpan<byte> key, int length)
+    {
+        Exceptions.ThrowOnError(this.PutReserve(key, length, MDBX_put_flags.MDBX_NOOVERWRITE, out var value));
+        return value;
+    }
+
+    /// <inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> InsertReserve(scoped ReadOnlySpan<char> key, int length) => this.InsertReserve(EncodeKey(key), length);
+
+    /// <inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> InsertReserve(uint key, int length) => this.InsertReserve(IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> InsertReserve(ulong key, int length) => this.InsertReserve(IntegerKey.AsBytes(in key), length);
+
+    /// <summary>
+    /// Same as <c>InsertReserve</c>, but doesn't fail if the key already exists.
+    /// Same as <c>try_insert_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)" path="/remarks/node()"/></remarks>
+    /// <returns>false if the key already exists, then <paramref name="value"/> is empty and nothing is written.</returns>
+    public bool TryInsertReserve(scoped ReadOnlySpan<byte> key, int length, out Span<byte> value)
+        => Txn.TryResult(this.PutReserve(key, length, MDBX_put_flags.MDBX_NOOVERWRITE, out value),
+            MDBX_error.MDBX_KEYEXIST, ref value);
+
+    /// <inheritdoc cref="TryInsertReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryInsertReserve(scoped ReadOnlySpan<char> key, int length, out Span<byte> value)
+        => this.TryInsertReserve(EncodeKey(key), length, out value);
+
+    /// <inheritdoc cref="TryInsertReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryInsertReserve(uint key, int length, out Span<byte> value)
+        => this.TryInsertReserve(IntegerKey.AsBytes(in key), length, out value);
+
+    /// <inheritdoc cref="TryInsertReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryInsertReserve(ulong key, int length, out Span<byte> value)
+        => this.TryInsertReserve(IntegerKey.AsBytes(in key), length, out value);
+
+    /// <summary>
+    /// Inserts the key or overwrites its value with a value of the given length, and returns the space of the value
+    /// to fill in. Same as <c>upsert_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)" path="/remarks/node()"/></remarks>
+    public Span<byte> UpsertReserve(scoped ReadOnlySpan<byte> key, int length)
+    {
+        Exceptions.ThrowOnError(this.PutReserve(key, length, MDBX_put_flags.MDBX_UPSERT, out var value));
+        return value;
+    }
+
+    /// <inheritdoc cref="UpsertReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpsertReserve(scoped ReadOnlySpan<char> key, int length) => this.UpsertReserve(EncodeKey(key), length);
+
+    /// <inheritdoc cref="UpsertReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpsertReserve(uint key, int length) => this.UpsertReserve(IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="UpsertReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpsertReserve(ulong key, int length) => this.UpsertReserve(IntegerKey.AsBytes(in key), length);
+
+    /// <summary>
+    /// Overwrites the value at the current position, which must be at the given key, with a value of the given length,
+    /// and returns the space of the value to fill in. Same as <c>update_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// Unlike <see cref="Txn.UpdateReserve(MapHandle, ReadOnlySpan{byte}, int)"/>, it doesn't search for the key:
+    /// position the cursor at it first. <inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)" path="/remarks/node()"/>
+    /// </remarks>
+    /// <exception cref="KeyMismatchException">The cursor isn't positioned at the key.</exception>
+    public Span<byte> UpdateReserve(scoped ReadOnlySpan<byte> key, int length)
+    {
+        Exceptions.ThrowOnError(this.PutReserve(key, length, MDBX_put_flags.MDBX_CURRENT, out var value));
+        return value;
+    }
+
+    /// <inheritdoc cref="UpdateReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpdateReserve(scoped ReadOnlySpan<char> key, int length) => this.UpdateReserve(EncodeKey(key), length);
+
+    /// <inheritdoc cref="UpdateReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpdateReserve(uint key, int length) => this.UpdateReserve(IntegerKey.AsBytes(in key), length);
+
+    /// <inheritdoc cref="UpdateReserve(ReadOnlySpan{byte}, int)"/>
+    public Span<byte> UpdateReserve(ulong key, int length) => this.UpdateReserve(IntegerKey.AsBytes(in key), length);
+
+    /// <summary>
+    /// Same as <c>UpdateReserve</c>, but doesn't fail if there is no item at the current position.
+    /// Same as <c>try_update_reserve()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="UpdateReserve(ReadOnlySpan{byte}, int)" path="/remarks/node()"/></remarks>
+    /// <returns>
+    /// false if there is no item at the current position, then <paramref name="value"/> is empty and nothing is written.
+    /// </returns>
+    /// <exception cref="KeyMismatchException">The cursor is positioned at another key.</exception>
+    public bool TryUpdateReserve(scoped ReadOnlySpan<byte> key, int length, out Span<byte> value)
+        => Txn.TryResult(this.PutReserve(key, length, MDBX_put_flags.MDBX_CURRENT, out value),
+            MDBX_error.MDBX_NOTFOUND, ref value);
+
+    /// <inheritdoc cref="TryUpdateReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryUpdateReserve(scoped ReadOnlySpan<char> key, int length, out Span<byte> value)
+        => this.TryUpdateReserve(EncodeKey(key), length, out value);
+
+    /// <inheritdoc cref="TryUpdateReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryUpdateReserve(uint key, int length, out Span<byte> value)
+        => this.TryUpdateReserve(IntegerKey.AsBytes(in key), length, out value);
+
+    /// <inheritdoc cref="TryUpdateReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
+    public bool TryUpdateReserve(ulong key, int length, out Span<byte> value)
+        => this.TryUpdateReserve(IntegerKey.AsBytes(in key), length, out value);
+
+    /// <summary>
+    /// Overwrites the value at the current position with a value of the given length, and returns the space of the
+    /// value to fill in. Same as <c>reverse_current()</c> of the C++ API (sic, it reserves).
+    /// </summary>
+    /// <remarks><inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)" path="/remarks/node()"/></remarks>
+    /// <exception cref="NotFoundException">There is no item at the current position.</exception>
+    public Span<byte> UpdateCurrentReserve(int length)
+    {
+        if (!this.Current(out var key, out _))
+        {
+            throw Exceptions.Create(MDBX_error.MDBX_NOTFOUND);
+        }
+
+        // The key points into a page, which the update may move, so it is copied first like in the C++ API.
+        return this.UpdateReserve(key.ToArray(), length);
+    }
+
+    private unsafe MDBX_error PutReserve(scoped ReadOnlySpan<byte> key, int length, MDBX_put_flags flags, out Span<byte> value)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+
+        fixed (byte* keyPtr = key)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var valSpan = new MDBX_val(null, (nuint)length);
+
+            var errorCode = Native.mdbx_cursor_put(this.handle, in keySpan, ref valSpan, flags | MDBX_put_flags.MDBX_RESERVE);
+
+            value = errorCode == MDBX_error.MDBX_SUCCESS ? valSpan.AsWritableSpan() : default;
+            return errorCode;
+        }
+    }
 
     /// <summary>Deletes the item at the current position.</summary>
     /// <param name="wholeMultivalue">Whether to delete all the values of the current key, not only the current one.</param>
