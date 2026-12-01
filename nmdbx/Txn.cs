@@ -20,7 +20,7 @@ public sealed class Txn : IDisposable
 {
     private readonly EnvSafeHandle envHandle;
     private readonly TxnSafeHandle handle;
-    private readonly bool isReadOnly;
+    private bool isReadOnly;
 
     public Txn(Env env, MDBX_txn_flags flags, TxnSafeHandle? parent = null, nint context = 0)
         : this(env.Handle, flags, parent, context)
@@ -104,17 +104,25 @@ public sealed class Txn : IDisposable
     /// </summary>
     /// <exception cref="NotFoundException">The map does not exist.</exception>
     /// <exception cref="IncompatibleOperationException">The map was created with other modes.</exception>
+    // Preferred over the overload with a binary name, so a null name still means the main map.
+    [OverloadResolutionPriority(1)]
     public MapHandle OpenMap(string? name = null, KeyMode keyMode = KeyMode.Usual, ValueMode valueMode = ValueMode.Single)
         => this.OpenMap(name, (MDBX_db_flags)keyMode | (MDBX_db_flags)valueMode);
 
     /// <summary>Opens an existing map (table) with whatever modes it was created.</summary>
+    // Preferred over the overload with a binary name, so a null name still means the main map.
+    [OverloadResolutionPriority(1)]
     public MapHandle OpenMapAccede(string? name) => this.OpenMap(name, MDBX_db_flags.MDBX_DB_ACCEDE);
 
     /// <summary>Opens the map (table) with the given name, creating it if it does not exist.</summary>
+    // Preferred over the overload with a binary name, so a null name still means the main map.
+    [OverloadResolutionPriority(1)]
     public MapHandle CreateMap(string? name, KeyMode keyMode = KeyMode.Usual, ValueMode valueMode = ValueMode.Single)
         => this.OpenMap(name, MDBX_db_flags.MDBX_CREATE | (MDBX_db_flags)keyMode | (MDBX_db_flags)valueMode);
 
     /// <summary>Opens the map (table) with the flags of the C API.</summary>
+    // Preferred over the overload with a binary name, so a null name still means the main map.
+    [OverloadResolutionPriority(1)]
     public MapHandle OpenMap(string? name, MDBX_db_flags flags)
     {
         Exceptions.ThrowOnError(Native.mdbx_dbi_open(this.handle, name, flags, out var dbi));
@@ -123,6 +131,8 @@ public sealed class Txn : IDisposable
     }
 
     /// <summary>Renames the named map. Requires a read-write transaction.</summary>
+    // Preferred over the overload with a binary name, so a null name still means the main map.
+    [OverloadResolutionPriority(1)]
     public void RenameMap(MapHandle map, string newName)
     {
         Exceptions.ThrowOnError(Native.mdbx_dbi_rename(this.handle, map.Dbi, newName));
@@ -138,6 +148,282 @@ public sealed class Txn : IDisposable
     public void ClearMap(MapHandle map)
     {
         Exceptions.ThrowOnError(Native.mdbx_drop(this.handle, map.Dbi, false));
+    }
+
+    // Maps with binary names, which aren't necessarily valid UTF-8, same as the overloads of the C++ API taking a slice.
+
+    /// <summary>Opens an existing map (table) with a binary name.</summary>
+    /// <exception cref="NotFoundException">The map does not exist.</exception>
+    /// <exception cref="IncompatibleOperationException">The map was created with other modes.</exception>
+    public MapHandle OpenMap(ReadOnlySpan<byte> name, KeyMode keyMode = KeyMode.Usual, ValueMode valueMode = ValueMode.Single)
+        => this.OpenMap(name, (MDBX_db_flags)keyMode | (MDBX_db_flags)valueMode);
+
+    /// <summary>Opens an existing map (table) with a binary name, with whatever modes it was created.</summary>
+    public MapHandle OpenMapAccede(ReadOnlySpan<byte> name) => this.OpenMap(name, MDBX_db_flags.MDBX_DB_ACCEDE);
+
+    /// <summary>Opens the map (table) with a binary name, creating it if it does not exist.</summary>
+    public MapHandle CreateMap(ReadOnlySpan<byte> name, KeyMode keyMode = KeyMode.Usual, ValueMode valueMode = ValueMode.Single)
+        => this.OpenMap(name, MDBX_db_flags.MDBX_CREATE | (MDBX_db_flags)keyMode | (MDBX_db_flags)valueMode);
+
+    /// <summary>Opens the map (table) with a binary name and the flags of the C API.</summary>
+    public unsafe MapHandle OpenMap(ReadOnlySpan<byte> name, MDBX_db_flags flags)
+    {
+        fixed (byte* namePtr = name)
+        {
+            var nameVal = new MDBX_val(namePtr, name);
+
+            Exceptions.ThrowOnError(Native.mdbx_dbi_open2(this.handle, in nameVal, flags, out var dbi));
+
+            return new MapHandle(dbi);
+        }
+    }
+
+    /// <summary>Renames the named map to a binary name. Requires a read-write transaction.</summary>
+    public unsafe void RenameMap(MapHandle map, ReadOnlySpan<byte> newName)
+    {
+        fixed (byte* namePtr = newName)
+        {
+            var nameVal = new MDBX_val(namePtr, newName);
+
+            Exceptions.ThrowOnError(Native.mdbx_dbi_rename2(this.handle, map.Dbi, in nameVal));
+        }
+    }
+
+    /// <summary>
+    /// Returns the flags the map was created with and the state of its handle. Same as <c>get_map_flags()</c> of the
+    /// C++ API.
+    /// </summary>
+    public MapInfo GetMapFlags(MapHandle map)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_dbi_flags_ex(this.handle, map.Dbi, out var flags, out var state));
+
+        return new MapInfo(flags, state);
+    }
+
+    /// <summary>Returns the current value of the sequence of the map. Same as <c>sequence()</c> of the C++ API.</summary>
+    public ulong Sequence(MapHandle map) => this.Sequence(map, 0);
+
+    /// <summary>
+    /// Increases the sequence of the map, which provides unique increasing numbers, e.g. for IDs.
+    /// Same as <c>sequence()</c> of the C++ API with an increment.
+    /// </summary>
+    /// <remarks>
+    /// The change becomes visible to other transactions when this one is committed, and is discarded on abort.
+    /// </remarks>
+    /// <param name="increment">How much to increase the sequence by. Must be 0 in a read-only transaction.</param>
+    /// <returns>The value of the sequence before the increase, so the numbers from it up to it plus the increment
+    /// minus 1 are allocated.</returns>
+    /// <exception cref="OverflowException">The sequence would overflow.</exception>
+    public ulong Sequence(MapHandle map, ulong increment)
+    {
+        var errorCode = Native.mdbx_dbi_sequence(this.handle, map.Dbi, out var result, increment);
+
+        if (errorCode == MDBX_error.MDBX_RESULT_TRUE)
+        {
+            throw new OverflowException("The sequence of the map would overflow.");
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+        return result;
+    }
+
+    /// <summary>
+    /// Sets the <c>x</c>, <c>y</c> and <c>z</c> markers (aka "canary") of the environment, e.g. to keep the state of
+    /// replication. Same as <c>put_canary()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// <c>v</c> is ignored, and set to the number of this transaction if any of the other markers change.
+    /// </remarks>
+    public Txn PutCanary(in MDBX_canary canary)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_canary_put(this.handle, in canary));
+
+        return this;
+    }
+
+    /// <summary>Returns the markers (aka "canary") of the environment. Same as <c>get_canary()</c> of the C++ API.</summary>
+    public MDBX_canary GetCanary()
+    {
+        Exceptions.ThrowOnError(Native.mdbx_canary_get(this.handle, out var canary));
+
+        return canary;
+    }
+
+    // Comparing by the native comparators of a map, which take its key and value modes into account.
+
+    /// <summary>
+    /// Compares two keys the same way as the map orders them. Same as <c>compare_keys()</c> of the C++ API.
+    /// </summary>
+    /// <returns>A negative number if <paramref name="a"/> goes first, 0 if equal, and a positive number otherwise.</returns>
+    public unsafe int CompareKeys(MapHandle map, scoped ReadOnlySpan<byte> a, scoped ReadOnlySpan<byte> b)
+    {
+        fixed (byte* aPtr = a)
+        fixed (byte* bPtr = b)
+        {
+            return Native.mdbx_cmp(this.handle, map.Dbi, new MDBX_val(aPtr, a), new MDBX_val(bPtr, b));
+        }
+    }
+
+    /// <summary>
+    /// Compares two values the same way as the map orders the values of a key. Same as <c>compare_values()</c> of the
+    /// C++ API.
+    /// </summary>
+    /// <returns>A negative number if <paramref name="a"/> goes first, 0 if equal, and a positive number otherwise.</returns>
+    public unsafe int CompareValues(MapHandle map, scoped ReadOnlySpan<byte> a, scoped ReadOnlySpan<byte> b)
+    {
+        fixed (byte* aPtr = a)
+        fixed (byte* bPtr = b)
+        {
+            return Native.mdbx_dcmp(this.handle, map.Dbi, new MDBX_val(aPtr, a), new MDBX_val(bPtr, b));
+        }
+    }
+
+    // Estimating the number of items in a range, e.g. to plan queries. The results are approximate.
+
+    /// <summary>
+    /// Estimates the number of items from the key to the other one. Same as <c>estimate()</c> of the C++ API.
+    /// </summary>
+    /// <returns>The estimated number of items, negative if <paramref name="to"/> goes before <paramref name="from"/>.</returns>
+    public unsafe long Estimate(MapHandle map, scoped ReadOnlySpan<byte> from, scoped ReadOnlySpan<byte> to)
+    {
+        fixed (byte* fromPtr = from)
+        fixed (byte* toPtr = to)
+        {
+            var fromKey = new MDBX_val(fromPtr, from);
+            var toKey = new MDBX_val(toPtr, to);
+
+            return this.EstimateRange(map, &fromKey, null, &toKey, null);
+        }
+    }
+
+    /// <summary>
+    /// Estimates the number of items from the key/value pair to the other one, in maps with multiple values per key.
+    /// Same as <c>estimate()</c> of the C++ API with pairs.
+    /// </summary>
+    /// <returns>The estimated number of items, negative if the end goes before the beginning.</returns>
+    public unsafe long Estimate(MapHandle map, scoped ReadOnlySpan<byte> fromKey, scoped ReadOnlySpan<byte> fromValue,
+        scoped ReadOnlySpan<byte> toKey, scoped ReadOnlySpan<byte> toValue)
+    {
+        fixed (byte* fromKeyPtr = fromKey)
+        fixed (byte* fromValuePtr = fromValue)
+        fixed (byte* toKeyPtr = toKey)
+        fixed (byte* toValuePtr = toValue)
+        {
+            var fromKeyVal = new MDBX_val(fromKeyPtr, fromKey);
+            var fromValueVal = new MDBX_val(fromValuePtr, fromValue);
+            var toKeyVal = new MDBX_val(toKeyPtr, toKey);
+            var toValueVal = new MDBX_val(toValuePtr, toValue);
+
+            return this.EstimateRange(map, &fromKeyVal, &fromValueVal, &toKeyVal, &toValueVal);
+        }
+    }
+
+    /// <summary>
+    /// Estimates the number of items from the first one to the key. Same as <c>estimate_from_first()</c> of the C++ API.
+    /// </summary>
+    public unsafe long EstimateFromFirst(MapHandle map, scoped ReadOnlySpan<byte> to)
+    {
+        fixed (byte* toPtr = to)
+        {
+            var toKey = new MDBX_val(toPtr, to);
+
+            return this.EstimateRange(map, null, null, &toKey, null);
+        }
+    }
+
+    /// <summary>
+    /// Estimates the number of items from the key to the last one. Same as <c>estimate_to_last()</c> of the C++ API.
+    /// </summary>
+    public unsafe long EstimateToLast(MapHandle map, scoped ReadOnlySpan<byte> from)
+    {
+        fixed (byte* fromPtr = from)
+        {
+            var fromKey = new MDBX_val(fromPtr, from);
+
+            return this.EstimateRange(map, &fromKey, null, null, null);
+        }
+    }
+
+    private unsafe long EstimateRange(MapHandle map, MDBX_val* fromKey, MDBX_val* fromValue, MDBX_val* toKey,
+        MDBX_val* toValue)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_estimate_range(this.handle, map.Dbi, fromKey, fromValue, toKey, toValue,
+            out var distance));
+
+        return distance;
+    }
+
+    /// <summary>
+    /// Removes the key and returns its value. Same as <c>extract()</c> of the C++ API.
+    /// </summary>
+    /// <returns>A copy of the removed value.</returns>
+    /// <exception cref="NotFoundException">The key is not found.</exception>
+    /// <exception cref="MultivalueException">The key has multiple values.</exception>
+    public byte[] Extract(MapHandle map, scoped ReadOnlySpan<byte> key)
+        => this.TryExtract(map, key, out var value) ? value : throw Exceptions.Create(MDBX_error.MDBX_NOTFOUND);
+
+    /// <summary>Same as <c>Extract</c>, but returns false if the key is not found.</summary>
+    /// <exception cref="MultivalueException">The key has multiple values.</exception>
+    public unsafe bool TryExtract(MapHandle map, scoped ReadOnlySpan<byte> key, [NotNullWhen(true)] out byte[]? value)
+    {
+        if (!this.TryGet(map, key, out var current))
+        {
+            value = null;
+            return false;
+        }
+
+        var buffer = new byte[current.Length];
+
+        fixed (byte* keyPtr = key)
+        fixed (byte* bufferPtr = buffer)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var oldValue = new MDBX_val(bufferPtr, (nuint)buffer.Length);
+
+            // Without a new value it removes the key. The old value is copied to the buffer if its page is modified by
+            // this transaction, otherwise the old value points to the unmodified page, which is still readable.
+            Exceptions.ThrowOnError(Native.mdbx_replace(this.handle, map.Dbi, in keySpan, 0, ref oldValue,
+                MDBX_put_flags.MDBX_CURRENT));
+
+            value = oldValue.iov_base == (nint)bufferPtr ? buffer : oldValue.AsSpan().ToArray();
+            return true;
+        }
+    }
+
+    /// <inheritdoc cref="Extract(MapHandle, ReadOnlySpan{byte})"/>
+    public byte[] Extract(MapHandle map, scoped ReadOnlySpan<char> key) => this.Extract(map, EncodeKey(key));
+
+    /// <inheritdoc cref="TryExtract(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
+    public bool TryExtract(MapHandle map, scoped ReadOnlySpan<char> key, [NotNullWhen(true)] out byte[]? value)
+        => this.TryExtract(map, EncodeKey(key), out value);
+
+    /// <inheritdoc cref="Extract(MapHandle, ReadOnlySpan{byte})"/>
+    public byte[] Extract(MapHandle map, uint key) => this.Extract(map, IntegerKey.AsBytes(in key));
+
+    /// <inheritdoc cref="Extract(MapHandle, ReadOnlySpan{byte})"/>
+    public byte[] Extract(MapHandle map, ulong key) => this.Extract(map, IntegerKey.AsBytes(in key));
+
+    /// <summary>
+    /// Returns which depths the values of the keys have in a multi-value map, as a bitmask.
+    /// Same as <c>get_tree_deepmask()</c> of the C++ API.
+    /// </summary>
+    /// <returns>
+    /// The bitmask, where bit 0 is set if some key has a single value, bit 1 if some key keeps its values in a nested
+    /// page, and bit N if some key has a nested tree of height N. It is 0 for an empty map or a map with a single
+    /// value per key.
+    /// </returns>
+    public uint GetTreeDeepmask(MapHandle map)
+    {
+        var errorCode = Native.mdbx_dbi_dupsort_depthmask(this.handle, map.Dbi, out var mask);
+
+        // MDBX_RESULT_TRUE means the map isn't a multi-value one, so it has no nested trees.
+        if (errorCode == MDBX_error.MDBX_RESULT_TRUE)
+        {
+            return 0;
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+        return mask;
     }
 
     /// <summary>Returns the statistics of the map.</summary>
@@ -1005,22 +1291,193 @@ public sealed class Txn : IDisposable
     /// Discards the changes and ends the transaction. Unlike <see cref="Dispose"/>, reports the errors.
     /// </summary>
     public void Abort()
+        => this.CompleteCommit(Native.mdbx_txn_abort(this.LiveHandle()));
+
+    /// <summary>
+    /// Discards the changes and ends the transaction, collecting latencies of the stages.
+    /// Same as <c>abort()</c> of the C++ API with latency.
+    /// </summary>
+    public void Abort(out MDBX_commit_latency latency)
+        => this.CompleteCommit(Native.mdbx_txn_abort_ex(this.LiveHandle(), out latency));
+
+    /// <summary>
+    /// Discards the changes, ends the transaction and returns latencies of the stages.
+    /// Same as <c>abort_get_latency()</c> of the C++ API.
+    /// </summary>
+    public MDBX_commit_latency AbortGetLatency()
+    {
+        this.Abort(out var latency);
+
+        return latency;
+    }
+
+    // Reusing the handle of a read-only transaction, which saves allocations for frequent short reads.
+
+    /// <summary>
+    /// Releases the snapshot of a read-only transaction, keeping its handle for <see cref="RenewReading"/>.
+    /// Same as <c>reset_reading()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// The transaction can't be used until renewed. Discard the spans read from it and its cursors before resetting.
+    /// </remarks>
+    public void ResetReading()
+    {
+        Exceptions.ThrowOnError(Native.mdbx_txn_reset(this.handle));
+    }
+
+    /// <summary>
+    /// Starts a reset read-only transaction again, on the latest snapshot. Same as <c>renew_reading()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>Cursors of the transaction must be renewed with <see cref="Cursor.Renew"/>.</remarks>
+    public void RenewReading()
+    {
+        Exceptions.ThrowOnError(Native.mdbx_txn_renew(this.handle));
+    }
+
+    // Committing without ending, i.e. continuing with a new transaction without releasing the locks,
+    // so no other writer can change the data in between.
+
+    /// <summary>
+    /// Commits the changes and continues the write transaction, without releasing the write lock.
+    /// Same as <c>checkpoint()</c> of the C++ API.
+    /// </summary>
+    /// <param name="weakeningDurability">
+    /// <see cref="MDBX_txn_flags.MDBX_TXN_NOMETASYNC"/> or <see cref="MDBX_txn_flags.MDBX_TXN_NOSYNC"/> to weaken the
+    /// durability of this commit. Nested transactions support only the default.
+    /// </param>
+    /// <returns>
+    /// false if there was nothing to commit. Note that the C++ API returns the opposite, true for no changes.
+    /// </returns>
+    public bool Checkpoint(MDBX_txn_flags weakeningDurability = MDBX_txn_flags.MDBX_TXN_NOWEAKING)
+        => this.CompleteCheckpoint(Native.mdbx_txn_checkpoint(this.handle, weakeningDurability, 0));
+
+    /// <inheritdoc cref="Checkpoint(MDBX_txn_flags)"/>
+    /// <param name="latency">The latencies of the commit stages.</param>
+    /// <param name="weakeningDurability">
+    /// <see cref="MDBX_txn_flags.MDBX_TXN_NOMETASYNC"/> or <see cref="MDBX_txn_flags.MDBX_TXN_NOSYNC"/> to weaken the
+    /// durability of this commit. Nested transactions support only the default.
+    /// </param>
+    public bool Checkpoint(out MDBX_commit_latency latency, MDBX_txn_flags weakeningDurability = MDBX_txn_flags.MDBX_TXN_NOWEAKING)
+        => this.CompleteCheckpoint(Native.mdbx_txn_checkpoint(this.handle, weakeningDurability, out latency));
+
+    /// <summary>
+    /// Commits the changes, continues the write transaction, and returns latencies of the commit stages.
+    /// Same as <c>checkpoint_get_latency()</c> of the C++ API.
+    /// </summary>
+    /// <returns><c>Committed</c> is false if there was nothing to commit.</returns>
+    public (bool Committed, MDBX_commit_latency Latency) CheckpointGetLatency()
+    {
+        var committed = this.Checkpoint(out var latency);
+
+        return (committed, latency);
+    }
+
+    private bool CompleteCheckpoint(MDBX_error result)
+    {
+        if (result == MDBX_error.MDBX_RESULT_TRUE)
+        {
+            return false;
+        }
+
+        // Same as the C++ API, a failure ends the transaction, except the errors which don't change its state.
+        if (result != MDBX_error.MDBX_SUCCESS && result != MDBX_error.MDBX_THREAD_MISMATCH && !IsInvalidArgument(result))
+        {
+            this.handle.SetHandleAsInvalid();
+        }
+
+        Exceptions.ThrowOnError(result);
+        return true;
+    }
+
+    /// <summary>
+    /// Commits the changes and turns this write transaction into a read-only one on the committed data, before
+    /// releasing the write lock, so no other writer can change the data in between.
+    /// Same as <c>commit_embark_read()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// The cursors of the write transaction can't be used afterwards. If the commit fails, the transaction is ended.
+    /// </remarks>
+    public void CommitEmbarkRead()
+    {
+        var txn = this.LiveHandle();
+        var result = Native.mdbx_txn_commit_embark_read(ref txn, 0);
+        this.CompleteEmbarkRead(result, txn);
+    }
+
+    /// <inheritdoc cref="CommitEmbarkRead()"/>
+    /// <param name="latency">The latencies of the commit stages.</param>
+    public void CommitEmbarkRead(out MDBX_commit_latency latency)
+    {
+        var txn = this.LiveHandle();
+        var result = Native.mdbx_txn_commit_embark_read(ref txn, out latency);
+        this.CompleteEmbarkRead(result, txn);
+    }
+
+    /// <summary>
+    /// Commits the changes, turns this transaction into a read-only one, and returns latencies of the commit stages.
+    /// Same as <c>commit_embark_read_get_latency()</c> of the C++ API.
+    /// </summary>
+    public MDBX_commit_latency CommitEmbarkReadGetLatency()
+    {
+        this.CommitEmbarkRead(out var latency);
+
+        return latency;
+    }
+
+    private void CompleteEmbarkRead(MDBX_error result, nint txn)
+    {
+        // libmdbx returns the new read-only transaction, or null if the write one was ended by a failure.
+        // A call from a wrong thread doesn't change anything.
+        if (result != MDBX_error.MDBX_THREAD_MISMATCH)
+        {
+            this.handle.Rebind(txn);
+            this.isReadOnly = txn != 0;
+        }
+
+        Exceptions.ThrowOnError(result);
+    }
+
+    /// <summary>
+    /// Turns this read-only transaction into a write one, to change the data it has read, if no other write
+    /// transaction has been committed since it started. Same as <c>amend()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>The cursors of the read-only transaction can't be used afterwards.</remarks>
+    /// <param name="dontWait">Whether to fail instead of waiting for a write transaction of another thread.</param>
+    /// <returns>false if newer data has been committed, then this transaction stays read-only and unchanged.</returns>
+    /// <exception cref="SomethingBusyException">Another write transaction is active and <paramref name="dontWait"/> is set.</exception>
+    /// <exception cref="TransactionOverlappingException">This thread already has a write transaction.</exception>
+    public bool Amend(bool dontWait = false)
+    {
+        var readTxn = this.LiveHandle();
+        var writeTxn = readTxn;
+        var flags = dontWait ? MDBX_txn_flags.MDBX_TXN_TRY : MDBX_txn_flags.MDBX_TXN_READWRITE;
+
+        var result = Native.mdbx_txn_amend(readTxn, ref writeTxn, flags, Native.mdbx_txn_get_userctx(this.handle));
+
+        if (result == MDBX_error.MDBX_RESULT_TRUE)
+        {
+            return false;
+        }
+
+        Exceptions.ThrowOnError(result);
+
+        // The read-only transaction is freed, and the write one replaces it.
+        this.handle.Rebind(writeTxn);
+        this.isReadOnly = false;
+        return true;
+    }
+
+    private nint LiveHandle()
     {
         if (this.handle.IsClosed || this.handle.IsInvalid)
         {
             throw new ObjectDisposedException(nameof(Txn));
         }
 
-        var errorCode = Native.mdbx_txn_abort(this.handle.DangerousGetHandle());
-
-        // Same as for commit, the transaction is ended unless it is called from a wrong thread.
-        if (errorCode != MDBX_error.MDBX_THREAD_MISMATCH)
-        {
-            this.handle.SetHandleAsInvalid();
-        }
-
-        Exceptions.ThrowOnError(errorCode);
+        return this.handle.DangerousGetHandle();
     }
+
+    private static bool IsInvalidArgument(MDBX_error error) => error == (MDBX_error)(OperatingSystem.IsWindows() ? 87 : 22);
 
     private void CompleteCommit(MDBX_error result)
     {

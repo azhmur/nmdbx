@@ -69,6 +69,70 @@ public sealed class Env : IDisposable
     /// <summary>The maximal page size supported by libmdbx.</summary>
     public static nint PageSizeMax => Native.mdbx_limits_pgsize_max();
 
+    // The limits of the sizes of keys and values, same as mdbx::env::limits of the C++ API.
+
+    /// <summary>
+    /// Returns the maximal key size in bytes for the page size and the map flags.
+    /// Same as <c>env::limits::key_max()</c> of the C++ API.
+    /// </summary>
+    /// <param name="pageSize">The page size, or -1 for the default one.</param>
+    /// <param name="flags">
+    /// The flags of the map. Multi-value maps (<see cref="MDBX_db_flags.MDBX_DUPSORT"/>) have shorter keys.
+    /// </param>
+    /// <exception cref="ArgumentException">The page size or the flags are invalid.</exception>
+    public static nint KeyMax(nint pageSize, MDBX_db_flags flags)
+        => CheckLimit(Native.mdbx_limits_keysize_max(pageSize, flags));
+
+    /// <inheritdoc cref="KeyMax(nint, MDBX_db_flags)"/>
+    /// <param name="pageSize">The page size, or -1 for the default one.</param>
+    /// <param name="mode">The kind of keys of the map.</param>
+    public static nint KeyMax(nint pageSize, KeyMode mode) => KeyMax(pageSize, (MDBX_db_flags)mode);
+
+    /// <summary>
+    /// Returns the maximal value size in bytes for the page size and the map flags.
+    /// Same as <c>env::limits::value_max()</c> of the C++ API.
+    /// </summary>
+    /// <param name="pageSize">The page size, or -1 for the default one.</param>
+    /// <param name="flags">The flags of the map. Multi-value maps have much shorter values.</param>
+    /// <exception cref="ArgumentException">The page size or the flags are invalid.</exception>
+    public static nint ValueMax(nint pageSize, MDBX_db_flags flags)
+        => CheckLimit(Native.mdbx_limits_valsize_max(pageSize, flags));
+
+    /// <inheritdoc cref="ValueMax(nint, MDBX_db_flags)"/>
+    /// <param name="pageSize">The page size, or -1 for the default one.</param>
+    /// <param name="mode">The kind of values of the map.</param>
+    public static nint ValueMax(nint pageSize, ValueMode mode) => ValueMax(pageSize, (MDBX_db_flags)mode);
+
+    /// <summary>
+    /// Returns the maximal key size in bytes for the map flags, with the page size of this environment.
+    /// Same as <c>env::key_max()</c> of the C++ API.
+    /// </summary>
+    /// <param name="flags">
+    /// The flags of the map. Multi-value maps (<see cref="MDBX_db_flags.MDBX_DUPSORT"/>) have shorter keys.
+    /// </param>
+    /// <exception cref="ArgumentException">The flags are invalid.</exception>
+    public nint KeyMax(MDBX_db_flags flags) => CheckLimit(Native.mdbx_env_get_maxkeysize_ex(this.Handle, flags));
+
+    /// <inheritdoc cref="KeyMax(MDBX_db_flags)"/>
+    /// <param name="mode">The kind of keys of the map.</param>
+    public nint KeyMax(KeyMode mode) => this.KeyMax((MDBX_db_flags)mode);
+
+    /// <summary>
+    /// Returns the maximal value size in bytes for the map flags, with the page size of this environment.
+    /// Same as <c>env::value_max()</c> of the C++ API.
+    /// </summary>
+    /// <param name="flags">The flags of the map. Multi-value maps have much shorter values.</param>
+    /// <exception cref="ArgumentException">The flags are invalid.</exception>
+    public nint ValueMax(MDBX_db_flags flags) => CheckLimit(Native.mdbx_env_get_maxvalsize_ex(this.Handle, flags));
+
+    /// <inheritdoc cref="ValueMax(MDBX_db_flags)"/>
+    /// <param name="mode">The kind of values of the map.</param>
+    public nint ValueMax(ValueMode mode) => this.ValueMax((MDBX_db_flags)mode);
+
+    /// <summary>libmdbx returns -1 for invalid arguments of the limits, where the C++ API throws EINVAL.</summary>
+    private static nint CheckLimit(nint result)
+        => result >= 0 ? result : throw new ArgumentException("Invalid page size or map flags for libmdbx limits.");
+
     public EnvSafeHandle Handle => this.safeHandle;
 
     /// <summary>Closes the environment.</summary>
@@ -374,12 +438,125 @@ public sealed class Env : IDisposable
         return stat;
     }
 
+    /// <summary>Returns information about the environment. Same as <c>get_info()</c> of the C++ API.</summary>
     public MDBX_envinfo GetInfo()
     {
         Exceptions.ThrowOnError(Native.mdbx_env_info_ex(this.Handle, TxnSafeHandle.Zero, out var info, (nuint)Unsafe.SizeOf<MDBX_envinfo>()));
 
         return info;
     }
+
+    /// <summary>
+    /// Returns information about the environment, as seen by the transaction. Same as <c>get_info(txn)</c> of the C++ API.
+    /// </summary>
+    public MDBX_envinfo GetInfo(Txn txn)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_env_info_ex(this.Handle, txn.Handle, out var info, (nuint)Unsafe.SizeOf<MDBX_envinfo>()));
+
+        return info;
+    }
+
+    /// <summary>Returns the flags of the environment. Same as <c>get_flags()</c> of the C++ API.</summary>
+    public MDBX_env_flags GetFlags()
+    {
+        Exceptions.ThrowOnError(Native.mdbx_env_get_flags(this.Handle, out var flags));
+
+        return flags;
+    }
+
+    /// <summary>
+    /// Sets or clears flags of an open environment, e.g. <see cref="MDBX_env_flags.MDBX_SAFE_NOSYNC"/> or
+    /// <see cref="MDBX_env_flags.MDBX_NOMETASYNC"/>. Same as <c>alter_flags()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// Only some flags may be changed after opening. Waits for a write transaction of another thread to finish.
+    /// </remarks>
+    /// <param name="flags">The flags to change.</param>
+    /// <param name="onOff">true to set the flags, false to clear them.</param>
+    /// <exception cref="SomethingBusyException">Called within a write transaction.</exception>
+    public Env AlterFlags(MDBX_env_flags flags, bool onOff)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_env_set_flags(this.Handle, flags, onOff));
+
+        return this;
+    }
+
+    // Online backup, which copies a consistent snapshot of the database while it is in use.
+
+    /// <summary>
+    /// Copies the database to a new file, making a backup while the database is in use.
+    /// Same as <c>copy()</c> of the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// The copy is made from a read transaction, so a long copy keeps writers from reusing old pages.
+    /// No lock file is created for the copy.
+    /// </remarks>
+    /// <param name="destination">
+    /// The path of the copy. The file must not exist, unless <see cref="MDBX_copy_flags.MDBX_CP_OVERWRITE"/> is given.
+    /// </param>
+    /// <param name="compactify">Whether to omit the free space and renumber the pages.</param>
+    /// <param name="forceDynamicSize">Whether to make the copy resizable even if the database has a fixed size.</param>
+    public Env Copy(string destination, bool compactify, bool forceDynamicSize = false)
+        => this.Copy(destination, CopyFlags(compactify, forceDynamicSize));
+
+    /// <inheritdoc cref="Copy(string, bool, bool)"/>
+    /// <param name="destination">
+    /// The path of the copy. The file must not exist, unless <see cref="MDBX_copy_flags.MDBX_CP_OVERWRITE"/> is given.
+    /// </param>
+    /// <param name="flags">The options of the copy.</param>
+    public Env Copy(string destination, MDBX_copy_flags flags)
+    {
+        Exceptions.ThrowOnError(OperatingSystem.IsWindows()
+            ? Native.mdbx_env_copyW(this.Handle, destination, flags)
+            : Native.mdbx_env_copy(this.Handle, destination, flags));
+
+        return this;
+    }
+
+    /// <summary>
+    /// Copies the database to an open file, e.g. a pipe or a socket, making a backup while the database is in use.
+    /// Same as <c>copy()</c> of the C++ API with a file handle.
+    /// </summary>
+    /// <remarks>
+    /// <inheritdoc cref="Copy(string, bool, bool)" path="/remarks/node()"/>
+    /// On Windows the handle must be opened for synchronous writes.
+    /// </remarks>
+    /// <param name="file">A file opened for writing, e.g. <see cref="FileStream.SafeFileHandle"/>.</param>
+    /// <param name="compactify">Whether to omit the free space and renumber the pages.</param>
+    /// <param name="forceDynamicSize">Whether to make the copy resizable even if the database has a fixed size.</param>
+    public Env Copy(SafeHandle file, bool compactify, bool forceDynamicSize = false)
+        => this.Copy(file, CopyFlags(compactify, forceDynamicSize));
+
+    /// <inheritdoc cref="Copy(SafeHandle, bool, bool)"/>
+    /// <param name="file">A file opened for writing, e.g. <see cref="FileStream.SafeFileHandle"/>.</param>
+    /// <param name="flags">The options of the copy.</param>
+    public Env Copy(SafeHandle file, MDBX_copy_flags flags)
+    {
+        var added = false;
+
+        try
+        {
+            file.DangerousAddRef(ref added);
+            var fd = file.DangerousGetHandle();
+
+            Exceptions.ThrowOnError(OperatingSystem.IsWindows()
+                ? Native.mdbx_env_copy2fd_windows(this.Handle, fd, flags)
+                : Native.mdbx_env_copy2fd_posix(this.Handle, (int)fd, flags));
+        }
+        finally
+        {
+            if (added)
+            {
+                file.DangerousRelease();
+            }
+        }
+
+        return this;
+    }
+
+    private static MDBX_copy_flags CopyFlags(bool compactify, bool forceDynamicSize)
+        => (compactify ? MDBX_copy_flags.MDBX_CP_COMPACT : MDBX_copy_flags.MDBX_CP_DEFAULTS)
+           | (forceDynamicSize ? MDBX_copy_flags.MDBX_CP_FORCE_DYNAMIC_SIZE : MDBX_copy_flags.MDBX_CP_DEFAULTS);
 
     private void Setup(OperateParameters operate)
     {

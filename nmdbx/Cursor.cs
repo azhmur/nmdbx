@@ -11,6 +11,13 @@ namespace libmdbx;
 /// <see cref="Txn.CloneTo"/>. Read fresh keys and values once the transaction resumes or restarts.
 /// To keep a key or value longer, copy it with <c>ToArray()</c>.
 /// </remarks>
+/// <summary>
+/// Checks an item during a scan by <see cref="Cursor.ScanUntil"/>, same as the predicate of <c>scan_until()</c> of the
+/// C++ API. The spans are valid only during the call.
+/// </summary>
+/// <returns>true to stop the scan at this item.</returns>
+public delegate bool ScanPredicate(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value);
+
 public sealed class Cursor : IDisposable
 {
     private readonly CursorSafeHandle handle;
@@ -25,7 +32,394 @@ public sealed class Cursor : IDisposable
         Exceptions.ThrowOnError(Native.mdbx_cursor_open(txn, map.Dbi, out this.handle));
     }
 
+    /// <summary>
+    /// Creates a cursor which isn't bound to a transaction, to be bound later with <see cref="Bind"/>.
+    /// Same as <c>cursor_managed</c> of the C++ API created without a transaction.
+    /// </summary>
+    /// <param name="context">The application context associated with the cursor.</param>
+    public Cursor(nint context = 0)
+    {
+        this.handle = Native.mdbx_cursor_create(context);
+
+        if (this.handle.IsInvalid)
+        {
+            throw new OutOfMemoryException("libmdbx failed to create a cursor.");
+        }
+    }
+
     public CursorSafeHandle Handle => this.handle;
+
+    /// <summary>The map the cursor is bound to.</summary>
+    public MapHandle Map => new(Native.mdbx_cursor_dbi(this.handle));
+
+    // Copying, binding and unbinding.
+
+    /// <summary>
+    /// Creates a new cursor bound to the same transaction and map, at the same position.
+    /// Same as <c>clone()</c> of the C++ API.
+    /// </summary>
+    /// <param name="context">The application context associated with the new cursor.</param>
+    public Cursor Clone(nint context = 0)
+    {
+        var clone = new Cursor(context);
+
+        try
+        {
+            clone.Assign(this);
+            return clone;
+        }
+        catch
+        {
+            clone.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Binds this cursor to the transaction and map of the other one, at the same position.
+    /// Same as <c>assign()</c> of the C++ API.
+    /// </summary>
+    public Cursor Assign(Cursor source)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_cursor_copy(source.handle, this.handle));
+
+        return this;
+    }
+
+    /// <summary>
+    /// Binds the cursor to a transaction and a map, which may differ from the ones it was used with.
+    /// Same as <c>bind()</c> of the C++ API.
+    /// </summary>
+    /// <param name="txn">A transaction from the environment in which the cursor is used.</param>
+    /// <param name="map">A map handle from the same environment.</param>
+    public void Bind(Txn txn, MapHandle map)
+    {
+        Exceptions.ThrowOnError(Native.mdbx_cursor_bind(txn.Handle, this.handle, map.Dbi));
+    }
+
+    /// <summary>
+    /// Unbinds the cursor from its transaction, keeping the map, so it may be renewed or bound later.
+    /// Same as <c>unbind()</c> of the C++ API.
+    /// </summary>
+    public void Unbind()
+    {
+        Exceptions.ThrowOnError(Native.mdbx_cursor_unbind(this.handle));
+    }
+
+    // Comparing positions of cursors of the same transaction and map.
+
+    /// <summary>
+    /// Compares the positions of the cursors, which must be from the same transaction and map.
+    /// Same as <c>compare_position()</c> of the C++ API.
+    /// </summary>
+    /// <param name="other">The other cursor.</param>
+    /// <param name="ignoreMultival">Whether to compare only the keys in maps with multiple values per key.</param>
+    /// <returns>A negative number if this cursor is before the other one, 0 if at the same position, and a positive
+    /// number otherwise.</returns>
+    /// <exception cref="InvalidOperationException">The cursors can't be compared.</exception>
+    public int ComparePosition(Cursor other, bool ignoreMultival = false)
+    {
+        var diff = Native.mdbx_cursor_compare(this.handle, other.handle, ignoreMultival);
+
+        // Same as the C++ API, a result out of the range of int16 means the cursors are incomparable.
+        return diff == (short)diff
+            ? diff
+            : throw new InvalidOperationException("The cursors are incomparable, e.g. of different maps or not positioned.");
+    }
+
+    /// <summary>Same as <c>is_before_than()</c> of the C++ API.</summary>
+    public bool IsBefore(Cursor other, bool ignoreMultival = false) => this.ComparePosition(other, ignoreMultival) < 0;
+
+    /// <summary>Same as <c>is_same_or_before_than()</c> of the C++ API.</summary>
+    public bool IsSameOrBefore(Cursor other, bool ignoreMultival = false) => this.ComparePosition(other, ignoreMultival) <= 0;
+
+    /// <summary>Same as <c>is_same_position()</c> of the C++ API.</summary>
+    public bool IsSamePosition(Cursor other, bool ignoreMultival = false) => this.ComparePosition(other, ignoreMultival) == 0;
+
+    /// <summary>Same as <c>is_after_than()</c> of the C++ API.</summary>
+    public bool IsAfter(Cursor other, bool ignoreMultival = false) => this.ComparePosition(other, ignoreMultival) > 0;
+
+    /// <summary>Same as <c>is_same_or_after_than()</c> of the C++ API.</summary>
+    public bool IsSameOrAfter(Cursor other, bool ignoreMultival = false) => this.ComparePosition(other, ignoreMultival) >= 0;
+
+    // Distance, scrolling and distribution by positions in the B-tree. The deepness limits the level of the B-tree:
+    // 0 is the root, so lower values give rough results quickly, while the default is enough for exact ones.
+
+    /// <summary>The default deepness, enough for any B-tree height, same as in the C++ API.</summary>
+    public const uint DefaultDeepness = 42;
+
+    /// <summary>
+    /// Returns the number of items between the positions of the cursors. Same as <c>distance_between()</c> of the
+    /// C++ API.
+    /// </summary>
+    /// <param name="from">The beginning, or <c>null</c> for the first item.</param>
+    /// <param name="to">The end, or <c>null</c> for the end of the map.</param>
+    /// <param name="deepness">The level of the B-tree up to which the distance is counted.</param>
+    /// <exception cref="ArgumentException">Both cursors are <c>null</c>.</exception>
+    public static long DistanceBetween(Cursor? from, Cursor? to, uint deepness = DefaultDeepness)
+    {
+        if (from is null && to is null)
+        {
+            throw new ArgumentException("Either cursor must be given.");
+        }
+
+        using var fromRef = new HandleRef(from);
+        using var toRef = new HandleRef(to);
+
+        Exceptions.ThrowOnError(Native.mdbx_cursor_distance(fromRef.Pointer, toRef.Pointer, out var distance, deepness));
+
+        return distance;
+    }
+
+    /// <summary>Same as <c>distance_from()</c> of the C++ API.</summary>
+    public long DistanceFrom(Cursor from, uint deepness = DefaultDeepness) => DistanceBetween(from, this, deepness);
+
+    /// <summary>Same as <c>distance_to()</c> of the C++ API.</summary>
+    public long DistanceTo(Cursor to, uint deepness = DefaultDeepness) => DistanceBetween(this, to, deepness);
+
+    /// <summary>Same as <c>distance_from_first()</c> of the C++ API.</summary>
+    public long DistanceFromFirst(uint deepness = DefaultDeepness) => DistanceBetween(null, this, deepness);
+
+    /// <summary>Same as <c>distance_to_end()</c> of the C++ API.</summary>
+    public long DistanceToEnd(uint deepness = DefaultDeepness) => DistanceBetween(this, null, deepness);
+
+    /// <summary>
+    /// Moves the cursor by the number of items, forward if positive. Same as <c>scroll()</c> of the C++ API with
+    /// <c>throw_notfound = false</c>.
+    /// </summary>
+    /// <param name="amount">The number of items to move by, negative to move backward.</param>
+    /// <param name="deepness">The level of the B-tree at which the steps are made.</param>
+    /// <returns>false if the end of the data was reached first.</returns>
+    public bool Scroll(long amount, uint deepness = DefaultDeepness)
+    {
+        var errorCode = Native.mdbx_cursor_scroll(this.handle, (nint)amount, deepness);
+
+        if (errorCode == MDBX_error.MDBX_NOTFOUND)
+        {
+            return false;
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+        return true;
+    }
+
+    /// <summary>
+    /// Places the cursors evenly over the range, e.g. to scan it by several threads. Same as <c>distribute()</c> of
+    /// the C++ API.
+    /// </summary>
+    /// <remarks>
+    /// Each cursor is placed at the end of one of the equal parts of the range, so the last one is at the end of the
+    /// range, and each part starts after the previous cursor (or at <paramref name="from"/>). The cursors may be of
+    /// different read-only transactions which use the same snapshot.
+    /// </remarks>
+    /// <param name="from">The beginning, or <c>null</c> for the first item.</param>
+    /// <param name="to">The end, or <c>null</c> for the end of the map.</param>
+    /// <param name="cursors">The cursors to place.</param>
+    /// <param name="deepness">The level of the B-tree at which the cursors are placed.</param>
+    /// <returns>
+    /// false if the range has fewer positions than the cursors, then the rest of them are left unpositioned
+    /// (<see cref="Eof"/>). Note that the C++ API returns the opposite, true in this case.
+    /// </returns>
+    public static unsafe bool Distribute(Cursor? from, Cursor? to, IReadOnlyList<Cursor> cursors,
+        uint deepness = DefaultDeepness)
+    {
+        if (from is null && to is null)
+        {
+            throw new ArgumentException("Either bound must be given.");
+        }
+
+        if (cursors.Count == 0)
+        {
+            throw new ArgumentException("No cursors to distribute.", nameof(cursors));
+        }
+
+        using var fromRef = new HandleRef(from);
+        using var toRef = new HandleRef(to);
+        var refs = new HandleRef[cursors.Count];
+        var handles = new nint[cursors.Count];
+
+        try
+        {
+            for (var i = 0; i < cursors.Count; i++)
+            {
+                refs[i] = new HandleRef(cursors[i]);
+                handles[i] = refs[i].Pointer;
+            }
+
+            fixed (nint* array = handles)
+            {
+                var errorCode = Native.mdbx_cursor_distribute(fromRef.Pointer, toRef.Pointer, array, handles.Length,
+                    deepness);
+
+                return BooleanResult(errorCode) == false;
+            }
+        }
+        finally
+        {
+            foreach (var reference in refs)
+            {
+                reference.Dispose();
+            }
+        }
+    }
+
+    /// <summary>Keeps a cursor handle alive while its raw pointer is used, which is null for no cursor.</summary>
+    private struct HandleRef : IDisposable
+    {
+        private readonly CursorSafeHandle? handle;
+        private bool added;
+
+        public HandleRef(Cursor? cursor)
+        {
+            this.handle = cursor?.handle;
+            this.handle?.DangerousAddRef(ref this.added);
+            this.Pointer = this.handle?.DangerousGetHandle() ?? 0;
+        }
+
+        public nint Pointer { get; }
+
+        public void Dispose()
+        {
+            if (this.added)
+            {
+                this.handle!.DangerousRelease();
+                this.added = false;
+            }
+        }
+    }
+
+    // Scanning with a predicate, which saves the overhead of moving the cursor item by item from .NET.
+
+    /// <summary>
+    /// Moves the cursor by <paramref name="start"/>, then by <paramref name="turn"/> until the predicate returns true
+    /// for an item. Same as <c>scan_until()</c> of the C++ API.
+    /// </summary>
+    /// <param name="predicate">Called for each item, with the spans valid only during the call.</param>
+    /// <param name="start">The first move, e.g. <see cref="MoveOperation.First"/> or <see cref="MoveOperation.GetCurrent"/>.</param>
+    /// <param name="turn">The next moves, e.g. <see cref="MoveOperation.Next"/>.</param>
+    /// <returns>true if the predicate matched an item, then the cursor is positioned at it.</returns>
+    public bool ScanUntil(ScanPredicate predicate, MoveOperation start = MoveOperation.First,
+        MoveOperation turn = MoveOperation.Next)
+    {
+        using var scan = new ScanScope(predicate);
+
+        return scan.Complete(Native.mdbx_cursor_scan(this.handle, ProbePointer(), scan.Context, (MDBX_cursor_op)start,
+            (MDBX_cursor_op)turn, 0));
+    }
+
+    /// <summary>
+    /// Scans all the items, forward or backward, until the predicate returns true. Same as <c>fullscan()</c> of the
+    /// C++ API.
+    /// </summary>
+    /// <inheritdoc cref="ScanUntil" path="/param[@name='predicate']"/>
+    /// <inheritdoc cref="ScanUntil" path="/returns"/>
+    public bool FullScan(ScanPredicate predicate, bool backward = false)
+        => backward
+            ? this.ScanUntil(predicate, MoveOperation.Last, MoveOperation.Previous)
+            : this.ScanUntil(predicate, MoveOperation.First, MoveOperation.Next);
+
+    /// <summary>
+    /// Moves the cursor to the key by <paramref name="start"/>, then by <paramref name="turn"/> until the predicate
+    /// returns true for an item. Same as <c>scan_until_from()</c> of the C++ API with a key.
+    /// </summary>
+    /// <inheritdoc cref="ScanUntil" path="/param[@name='predicate']"/>
+    /// <param name="fromKey">The key to start from.</param>
+    /// <param name="start">How to move to the key, e.g. <see cref="MoveOperation.KeyGreaterOrEqual"/>.</param>
+    /// <param name="turn">The next moves, e.g. <see cref="MoveOperation.Next"/>.</param>
+    /// <inheritdoc cref="ScanUntil" path="/returns"/>
+    public unsafe bool ScanUntilFrom(ScanPredicate predicate, ReadOnlySpan<byte> fromKey,
+        MoveOperation start = MoveOperation.KeyGreaterOrEqual, MoveOperation turn = MoveOperation.Next)
+    {
+        fixed (byte* keyPtr = fromKey)
+        {
+            var key = new MDBX_val(keyPtr, fromKey);
+            using var scan = new ScanScope(predicate);
+
+            return scan.Complete(Native.mdbx_cursor_scan_from(this.handle, ProbePointer(), scan.Context,
+                (MDBX_cursor_op)start, &key, null, (MDBX_cursor_op)turn, 0));
+        }
+    }
+
+    /// <summary>
+    /// Moves the cursor to the key/value pair by <paramref name="start"/>, then by <paramref name="turn"/> until the
+    /// predicate returns true for an item. Same as <c>scan_until_from()</c> of the C++ API with a pair.
+    /// </summary>
+    /// <inheritdoc cref="ScanUntil" path="/param[@name='predicate']"/>
+    /// <param name="fromKey">The key to start from.</param>
+    /// <param name="fromValue">The value to start from.</param>
+    /// <param name="start">How to move to the pair, e.g. <see cref="MoveOperation.PairGreaterOrEqual"/>.</param>
+    /// <param name="turn">The next moves, e.g. <see cref="MoveOperation.Next"/>.</param>
+    /// <inheritdoc cref="ScanUntil" path="/returns"/>
+    public unsafe bool ScanUntilFrom(ScanPredicate predicate, ReadOnlySpan<byte> fromKey, ReadOnlySpan<byte> fromValue,
+        MoveOperation start = MoveOperation.PairGreaterOrEqual, MoveOperation turn = MoveOperation.Next)
+    {
+        fixed (byte* keyPtr = fromKey)
+        fixed (byte* valuePtr = fromValue)
+        {
+            var key = new MDBX_val(keyPtr, fromKey);
+            var value = new MDBX_val(valuePtr, fromValue);
+            using var scan = new ScanScope(predicate);
+
+            return scan.Complete(Native.mdbx_cursor_scan_from(this.handle, ProbePointer(), scan.Context,
+                (MDBX_cursor_op)start, &key, &value, (MDBX_cursor_op)turn, 0));
+        }
+    }
+
+    /// <summary>The state of a scan, passed to the native callback as its context.</summary>
+    private sealed class ScanState(ScanPredicate predicate)
+    {
+        public ScanPredicate Predicate { get; } = predicate;
+
+        public Exception? Error { get; set; }
+    }
+
+    /// <summary>Passes the predicate to the native callback for the duration of a scan.</summary>
+    private readonly struct ScanScope : IDisposable
+    {
+        private readonly ScanState state;
+        private readonly GCHandle gcHandle;
+
+        public ScanScope(ScanPredicate predicate)
+        {
+            this.state = new ScanState(predicate);
+            this.gcHandle = GCHandle.Alloc(this.state);
+        }
+
+        public nint Context => GCHandle.ToIntPtr(this.gcHandle);
+
+        public bool Complete(MDBX_error errorCode)
+        {
+            // Same as the C++ API, an exception of the predicate stops the scan and is rethrown here.
+            if (this.state.Error != null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(this.state.Error);
+            }
+
+            return BooleanResult(errorCode);
+        }
+
+        public void Dispose() => this.gcHandle.Free();
+    }
+
+    private static unsafe nint ProbePointer() => (nint)(delegate* unmanaged<nint, MDBX_val*, MDBX_val*, nint, int>)&Probe;
+
+    [UnmanagedCallersOnly]
+    private static unsafe int Probe(nint context, MDBX_val* key, MDBX_val* value, nint arg)
+    {
+        var state = (ScanState)GCHandle.FromIntPtr(context).Target!;
+
+        try
+        {
+            return state.Predicate(key->AsSpan(), value->AsSpan())
+                ? (int)MDBX_error.MDBX_RESULT_TRUE
+                : (int)MDBX_error.MDBX_RESULT_FALSE;
+        }
+        catch (Exception ex)
+        {
+            state.Error = ex;
+            return (int)MDBX_error.MDBX_RESULT_TRUE;
+        }
+    }
 
     /// <summary>Reuses this cursor for the same map in a new transaction.</summary>
     /// <param name="txn">A transaction from the environment in which the cursor was opened.</param>
@@ -656,6 +1050,40 @@ public sealed class Cursor : IDisposable
             out var distance));
 
         return distance;
+    }
+
+    /// <summary>
+    /// Estimates the number of items between the current position and the one an operation with the key would move to,
+    /// without moving. Same as <c>estimate(operation, key)</c> of the C++ API.
+    /// </summary>
+    public long Estimate(MoveOperation operation, scoped ReadOnlySpan<byte> key) => this.Estimate(operation, key, default);
+
+    /// <summary>
+    /// Estimates the number of items between the current position and the first key which is not less than the given
+    /// one, without moving. Same as <c>estimate(key)</c> of the C++ API.
+    /// </summary>
+    public long Estimate(scoped ReadOnlySpan<byte> key) => this.Estimate(MoveOperation.KeyLowerbound, key, default);
+
+    /// <summary>
+    /// Estimates the number of items between the current position and the first value of the key which is not less
+    /// than the given one, without moving. Same as <c>estimate(key, value)</c> of the C++ API.
+    /// </summary>
+    public long Estimate(scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
+        => this.Estimate(MoveOperation.MultiExactkeyLowerboundvalue, key, value);
+
+    private unsafe long Estimate(MoveOperation operation, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value)
+    {
+        fixed (byte* keyPtr = key)
+        fixed (byte* valuePtr = value)
+        {
+            var keyVal = new MDBX_val(keyPtr, key);
+            var valueVal = new MDBX_val(valuePtr, value);
+
+            Exceptions.ThrowOnError(Native.mdbx_estimate_move(this.handle, ref keyVal, ref valueVal,
+                (MDBX_cursor_op)operation, out var distance));
+
+            return distance;
+        }
     }
 
     /// <summary>Removes a range of items relative to the current position, which is faster than one by one.</summary>

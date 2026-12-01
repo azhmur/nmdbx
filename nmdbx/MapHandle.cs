@@ -2,7 +2,7 @@ namespace libmdbx;
 
 /// <summary>
 /// The handle of a key-value map (table), same as <c>mdbx::map_handle</c> of the C++ API.
-/// Returned by <see cref="Txn.OpenMap(string?, KeyMode, ValueMode)"/> and <see cref="Txn.CreateMap"/>.
+/// Returned by <see cref="Txn.OpenMap(string?, KeyMode, ValueMode)"/> and <see cref="Txn.CreateMap(string?, KeyMode, ValueMode)"/>.
 /// </summary>
 /// <remarks>
 /// Use the handle only with transactions and cursors from the open <see cref="Env"/> that supplied it.
@@ -11,6 +11,22 @@ namespace libmdbx;
 /// </remarks>
 /// <param name="Dbi">The DBI of the C API.</param>
 public readonly record struct MapHandle(uint Dbi);
+
+/// <summary>
+/// The flags and the state of a map, same as <c>mdbx::map_handle::info</c> of the C++ API.
+/// Returned by <see cref="Txn.GetMapFlags"/>.
+/// </summary>
+/// <param name="Flags">The flags the map was created with.</param>
+/// <param name="State">The state of the map handle in the transaction.</param>
+public readonly record struct MapInfo(MDBX_db_flags Flags, MDBX_dbi_state State)
+{
+    /// <summary>The kind of keys of the map.</summary>
+    public KeyMode KeyMode => (KeyMode)(this.Flags & (MDBX_db_flags.MDBX_REVERSEKEY | MDBX_db_flags.MDBX_INTEGERKEY));
+
+    /// <summary>The kind of values of the map.</summary>
+    public ValueMode ValueMode => (ValueMode)(this.Flags & (MDBX_db_flags.MDBX_DUPSORT | MDBX_db_flags.MDBX_REVERSEDUP
+        | MDBX_db_flags.MDBX_DUPFIXED | MDBX_db_flags.MDBX_INTEGERDUP));
+}
 
 /// <summary>The kind of keys of a map, same as <c>mdbx::key_mode</c> of the C++ API.</summary>
 public enum KeyMode : uint
