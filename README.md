@@ -10,6 +10,35 @@ dotnet add package nmdbx
 
 Package versions follow libmdbx: `0.15.0.N` is the N-th release of the bindings over libmdbx 0.15.0.
 
+## API and examples
+
+The API is ported from the libmdbx C++ API (`mdbx.h++`) and keeps its structure and names in .NET style. If you know
+the C++ API or its documentation, the same concepts map directly:
+
+| libmdbx C++                                    | nmdbx                                        |
+|------------------------------------------------|----------------------------------------------|
+| `mdbx::env_managed`                            | `Env`                                        |
+| `env::operate_parameters`, `create_parameters` | `OperateParameters`, `CreateParameters`      |
+| `env.start_read()`, `env.start_write()`        | `env.StartRead()`, `env.StartWrite()`        |
+| `txn.create_map()`, `txn.open_map()`           | `txn.CreateMap()`, `txn.OpenMap()`           |
+| `txn.insert()`, `txn.upsert()`, `txn.get()`    | `txn.Insert()`, `txn.Upsert()`, `txn.Get()`  |
+| `txn.open_cursor()`                            | `txn.OpenCursor()`                           |
+| `mdbx::key_mode`, `mdbx::value_mode`           | `KeyMode`, `ValueMode`                       |
+| `mdbx::exception` subclasses                   | `MdbxException` subclasses                   |
+
+The raw C API (`mdbx.h`) is also available through the `Native` class for anything the high-level API doesn't cover.
+
+The [`nmdbx.Examples`](nmdbx.Examples) project ports the libmdbx C++ examples (`examples/c++/` in the
+[libmdbx repository](https://sourcecraft.dev/dqdkfa/libmdbx)) one-to-one, keeping their numbers and names: from
+`01-hello` and CRUD basics through cursors, dupsort, indexes, geometry, sync modes, multithreading, GC and readers lag,
+to common patterns such as queues, ring buffers and replication. Each file notes which C++ example it ports, and the
+few that can't be ported (for example, `fork()` handling) explain why. Run one by name, or all of them:
+
+```
+dotnet run --project nmdbx.Examples -- 01-hello
+dotnet run --project nmdbx.Examples -- all
+```
+
 ## Reading values
 
 `Txn.Get()` and cursor reads return borrowed spans. Use them inside the transaction, before its next update.
