@@ -1,4 +1,5 @@
-﻿using System.Text;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace libmdbx;
 
@@ -295,6 +296,87 @@ public sealed class Cursor : IDisposable
     public bool LowerBoundMultivalue(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
         => this.MoveCore(MDBX_cursor_op.MDBX_GET_BOTH_RANGE, searchKey, searchValue, out key, out value, out _);
+
+    /// <summary>
+    /// Moves to the first value of the given key which is greater than the given one.
+    /// Same as <c>upper_bound_multivalue()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
+    public bool UpperBoundMultivalue(ReadOnlySpan<byte> searchKey, ReadOnlySpan<byte> searchValue,
+        out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
+        => this.MoveCore(MDBX_cursor_op.MDBX_TO_EXACT_KEY_VALUE_GREATER_THAN, searchKey, searchValue, out key, out value, out _);
+
+    // Reading many values of the same length at once, in tables with MDBX_DUPFIXED. The value is a part of a page,
+    // which holds several values of the key one after another.
+
+    /// <summary>
+    /// Moves to the key and returns its first values. Same as <c>seek_multiple_samelength()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
+    public bool SeekMultipleSamelength(ReadOnlySpan<byte> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> values)
+        => this.MoveCore(MDBX_cursor_op.MDBX_SEEK_AND_GET_MULTIPLE, searchKey, default, out key, out values, out _);
+
+    /// <inheritdoc cref="SeekMultipleSamelength(ReadOnlySpan{byte}, out ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>
+    public bool SeekMultipleSamelength(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> values)
+        => this.SeekMultipleSamelength(EncodeKey(searchKey), out key, out values);
+
+    /// <summary>
+    /// Returns the values of the current key from the current position. Same as <c>get_multiple_samelength()</c> of
+    /// the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
+    public bool GetMultipleSamelength(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> values)
+        => this.MoveCore(MDBX_cursor_op.MDBX_GET_MULTIPLE, out key, out values);
+
+    /// <summary>
+    /// Moves to the next values of the current key, or to the next key. Same as <c>next_multiple_samelength()</c> of
+    /// the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
+    public bool NextMultipleSamelength(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> values)
+        => this.MoveCore(MDBX_cursor_op.MDBX_NEXT_MULTIPLE, out key, out values);
+
+    /// <summary>
+    /// Moves to the previous values of the current key. Same as <c>previous_multiple_samelength()</c> of the C++ API.
+    /// </summary>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
+    public bool PreviousMultipleSamelength(out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> values)
+        => this.MoveCore(MDBX_cursor_op.MDBX_PREV_MULTIPLE, out key, out values);
+
+    // Checks of the position, same as in the C++ API.
+
+    /// <summary>Whether the cursor is past the last item or not positioned. Same as <c>eof()</c> of the C++ API.</summary>
+    public bool Eof => BooleanResult(Native.mdbx_cursor_eof(this.handle));
+
+    /// <summary>Whether the cursor is at the first key. Same as <c>on_first()</c> of the C++ API.</summary>
+    public bool OnFirst => BooleanResult(Native.mdbx_cursor_on_first(this.handle));
+
+    /// <summary>Whether the cursor is at the last key. Same as <c>on_last()</c> of the C++ API.</summary>
+    public bool OnLast => BooleanResult(Native.mdbx_cursor_on_last(this.handle));
+
+    /// <summary>
+    /// Whether the cursor is at the first value of the current key. Same as <c>on_first_multival()</c> of the C++ API.
+    /// </summary>
+    public bool OnFirstMultival => BooleanResult(Native.mdbx_cursor_on_first_dup(this.handle));
+
+    /// <summary>
+    /// Whether the cursor is at the last value of the current key. Same as <c>on_last_multival()</c> of the C++ API.
+    /// </summary>
+    public bool OnLastMultival => BooleanResult(Native.mdbx_cursor_on_last_dup(this.handle));
+
+    /// <summary>Same as <c>error::boolean_or_throw()</c> of the C++ API.</summary>
+    private static bool BooleanResult(MDBX_error errorCode)
+    {
+        switch (errorCode)
+        {
+            case MDBX_error.MDBX_RESULT_TRUE:
+                return true;
+            case MDBX_error.MDBX_RESULT_FALSE:
+                return false;
+            default:
+                throw Exceptions.Create(errorCode);
+        }
+    }
 
     // The given key, with values relative to the given one.
 
@@ -753,6 +835,61 @@ public sealed class Cursor : IDisposable
         // The key points into a page, which the update may move, so it is copied first like in the C++ API.
         return this.UpdateReserve(key.ToArray(), length);
     }
+
+    /// <inheritdoc cref="Txn.PutMultipleSamelength(MapHandle, ReadOnlySpan{byte}, int, ReadOnlySpan{byte}, PutMode, bool)"/>
+    public unsafe nuint PutMultipleSamelength(scoped ReadOnlySpan<byte> key, int valueLength, scoped ReadOnlySpan<byte> values,
+        PutMode mode, bool allowPartial = false)
+    {
+        var count = Txn.MultipleCount(valueLength, values);
+
+        fixed (byte* keyPtr = key)
+        fixed (byte* valuesPtr = values)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var args = stackalloc MDBX_val[2];
+            args[0] = new MDBX_val(valuesPtr, (nuint)valueLength);
+            args[1] = new MDBX_val(null, count);
+
+            var errorCode = Native.mdbx_cursor_put_multiple(this.handle, in keySpan, args,
+                (MDBX_put_flags)mode | MDBX_put_flags.MDBX_MULTIPLE);
+
+            if (errorCode == MDBX_error.MDBX_KEYEXIST)
+            {
+                if (allowPartial)
+                {
+                    return 0;
+                }
+
+                // Same as the C++ API, an existing key breaks the transaction.
+                Native.mdbx_txn_break(Native.mdbx_cursor_txn(this.handle));
+            }
+
+            Exceptions.ThrowOnError(errorCode);
+            return args[1].iov_len;
+        }
+    }
+
+    /// <inheritdoc cref="Txn.PutMultipleSamelength{T}(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{T}, PutMode, bool)"/>
+    public unsafe nuint PutMultipleSamelength<T>(scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<T> values, PutMode mode,
+        bool allowPartial = false)
+        where T : unmanaged
+        => this.PutMultipleSamelength(key, sizeof(T), MemoryMarshal.AsBytes(values), mode, allowPartial);
+
+    /// <inheritdoc cref="Txn.PutMultipleSamelength{T}(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{T}, PutMode, bool)"/>
+    public nuint PutMultipleSamelength<T>(scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<T> values, PutMode mode,
+        bool allowPartial = false)
+        where T : unmanaged
+        => this.PutMultipleSamelength(EncodeKey(key), values, mode, allowPartial);
+
+    /// <inheritdoc cref="Txn.PutMultipleSamelength{T}(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{T}, PutMode, bool)"/>
+    public nuint PutMultipleSamelength<T>(uint key, scoped ReadOnlySpan<T> values, PutMode mode, bool allowPartial = false)
+        where T : unmanaged
+        => this.PutMultipleSamelength(IntegerKey.AsBytes(in key), values, mode, allowPartial);
+
+    /// <inheritdoc cref="Txn.PutMultipleSamelength{T}(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{T}, PutMode, bool)"/>
+    public nuint PutMultipleSamelength<T>(ulong key, scoped ReadOnlySpan<T> values, PutMode mode, bool allowPartial = false)
+        where T : unmanaged
+        => this.PutMultipleSamelength(IntegerKey.AsBytes(in key), values, mode, allowPartial);
 
     private unsafe MDBX_error PutReserve(scoped ReadOnlySpan<byte> key, int length, MDBX_put_flags flags, out Span<byte> value)
     {

@@ -90,6 +90,24 @@ public static partial class Native
     [LibraryImport("mdbx", EntryPoint = "mdbx_put")]
     internal static partial MDBX_error mdbx_put_ref(TxnSafeHandle txn, uint dbi, in MDBX_val key, ref MDBX_val data, MDBX_put_flags flags);
 
+    /// <summary>
+    /// Same as <see cref="mdbx_put"/>, but the data is the array of two items which <see cref="MDBX_put_flags.MDBX_MULTIPLE"/> needs.
+    /// </summary>
+    [LibraryImport("mdbx", EntryPoint = "mdbx_put")]
+    internal static unsafe partial MDBX_error mdbx_put_multiple(TxnSafeHandle txn, uint dbi, in MDBX_val key, MDBX_val* data, MDBX_put_flags flags);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_get_ex(TxnSafeHandle txn, uint dbi, ref MDBX_val key, out MDBX_val data, out nuint valuesCount);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_txn_break(TxnSafeHandle txn);
+
+    [LibraryImport("mdbx", EntryPoint = "mdbx_txn_break")]
+    internal static partial MDBX_error mdbx_txn_break(nint txn);
+
+    [LibraryImport("mdbx")]
+    internal static partial nint mdbx_cursor_txn(CursorSafeHandle cursor);
+
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_replace(TxnSafeHandle txn, uint dbi, in MDBX_val key,
         in MDBX_val newData, ref MDBX_val oldData, MDBX_put_flags flags);
@@ -120,6 +138,28 @@ public static partial class Native
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_cursor_put(CursorSafeHandle cursor, in MDBX_val key, ref MDBX_val data, MDBX_put_flags flags);
+
+    /// <summary>
+    /// Same as <see cref="mdbx_cursor_put"/>, but the data is the array of two items which
+    /// <see cref="MDBX_put_flags.MDBX_MULTIPLE"/> needs.
+    /// </summary>
+    [LibraryImport("mdbx", EntryPoint = "mdbx_cursor_put")]
+    internal static unsafe partial MDBX_error mdbx_cursor_put_multiple(CursorSafeHandle cursor, in MDBX_val key, MDBX_val* data, MDBX_put_flags flags);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_eof(CursorSafeHandle cursor);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_on_first(CursorSafeHandle cursor);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_on_last(CursorSafeHandle cursor);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_on_first_dup(CursorSafeHandle cursor);
+
+    [LibraryImport("mdbx")]
+    public static partial MDBX_error mdbx_cursor_on_last_dup(CursorSafeHandle cursor);
 
     [LibraryImport("mdbx")]
     public static partial MDBX_error mdbx_cursor_del(CursorSafeHandle cursor, MDBX_put_flags flags);

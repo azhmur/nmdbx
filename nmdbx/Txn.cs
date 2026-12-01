@@ -1,6 +1,7 @@
 ﻿using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace libmdbx;
@@ -191,6 +192,57 @@ public sealed class Txn : IDisposable
     /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>
     public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, out ReadOnlySpan<byte> value)
         => this.TryGet(map, EncodeKey(key), out value);
+
+    /// <summary>
+    /// Returns the first value of the key and the number of its values, without copying the value.
+    /// Same as <c>get()</c> of the C++ API with <c>values_count</c>.
+    /// </summary>
+    /// <remarks><inheritdoc cref="Txn" path="/remarks/node()"/></remarks>
+    /// <exception cref="NotFoundException">The key is not found.</exception>
+    public ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<byte> key, out nuint valuesCount)
+    {
+        Exceptions.ThrowOnError(this.GetEx(map, key, out var value, out valuesCount));
+        return value;
+    }
+
+    /// <summary>Same as <c>Get</c> with the values count, but returns false if the key is not found.</summary>
+    /// <remarks><inheritdoc cref="Txn" path="/remarks/node()"/></remarks>
+    /// <returns>false if the key is not found, then <paramref name="valuesCount"/> is 0.</returns>
+    public bool TryGet(MapHandle map, scoped ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value, out nuint valuesCount)
+    {
+        var errorCode = this.GetEx(map, key, out value, out valuesCount);
+
+        if (errorCode == MDBX_error.MDBX_NOTFOUND)
+        {
+            valuesCount = 0;
+            return false;
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+        return true;
+    }
+
+    /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte}, out nuint)"/>
+    public ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<char> key, out nuint valuesCount)
+        => this.Get(map, EncodeKey(key), out valuesCount);
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte}, out nuint)"/>
+    public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, out ReadOnlySpan<byte> value, out nuint valuesCount)
+        => this.TryGet(map, EncodeKey(key), out value, out valuesCount);
+
+    private unsafe MDBX_error GetEx(MapHandle map, scoped ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value,
+        out nuint valuesCount)
+    {
+        fixed (byte* keyPtr = key)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+
+            var errorCode = Native.mdbx_get_ex(this.handle, map.Dbi, ref keySpan, out var data, out valuesCount);
+
+            value = errorCode == MDBX_error.MDBX_SUCCESS ? data.AsSpan() : default;
+            return errorCode;
+        }
+    }
 
     // Copying reads, which return values that stay valid after the transaction ends,
     // like mdbx::buffer of the C++ API.
@@ -414,12 +466,24 @@ public sealed class Txn : IDisposable
     public void Update(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
         => this.Update(map, EncodeKey(key), value);
 
-    /// <summary>Appends a key which is greater than all the keys of the map, which is faster than inserting.</summary>
-    public void Append(MapHandle map, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
-        => this.Put(map, key, value, MDBX_put_flags.MDBX_APPEND);
+    /// <summary>
+    /// Appends a key which is not less than all the keys of the map, which is faster than inserting.
+    /// Same as <c>append()</c> of the C++ API.
+    /// </summary>
+    /// <param name="multivalueOrderPreserved">
+    /// For maps with multiple values per key, whether the value must also be not less than the values of the key,
+    /// which appends the values in order too (<see cref="MDBX_put_flags.MDBX_APPENDDUP"/>).
+    /// </param>
+    /// <exception cref="KeyMismatchException">The key (or the value) is out of order.</exception>
+    public void Append(MapHandle map, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool multivalueOrderPreserved = true)
+        => this.Put(map, key, value, multivalueOrderPreserved
+            ? MDBX_put_flags.MDBX_APPEND | MDBX_put_flags.MDBX_APPENDDUP
+            : MDBX_put_flags.MDBX_APPEND);
 
-    public void Append(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
-        => this.Append(map, EncodeKey(key), value);
+    /// <inheritdoc cref="Append(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, bool)"/>
+    public void Append(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value,
+        bool multivalueOrderPreserved = true)
+        => this.Append(map, EncodeKey(key), value, multivalueOrderPreserved);
 
     /// <summary>Same as <c>Insert</c>, but doesn't fail if the key already exists.</summary>
     /// <returns>false if the key already exists.</returns>
@@ -659,6 +723,128 @@ public sealed class Txn : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Replaces the given value of the key with a new one, in maps with multiple values per key.
+    /// Same as <c>replace()</c> of the C++ API with the old value.
+    /// </summary>
+    /// <exception cref="NotFoundException">The key/value pair is not found.</exception>
+    public unsafe void Replace(MapHandle map, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> oldValue,
+        scoped ReadOnlySpan<byte> newValue)
+    {
+        fixed (byte* keyPtr = key)
+        fixed (byte* oldValuePtr = oldValue)
+        fixed (byte* newValuePtr = newValue)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var oldValueSpan = new MDBX_val(oldValuePtr, oldValue);
+            var newValueSpan = new MDBX_val(newValuePtr, newValue);
+
+            Exceptions.ThrowOnError(Native.mdbx_replace(this.handle, map.Dbi, in keySpan, in newValueSpan,
+                ref oldValueSpan, MDBX_put_flags.MDBX_CURRENT | MDBX_put_flags.MDBX_NOOVERWRITE));
+        }
+    }
+
+    /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>
+    public void Replace(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> oldValue,
+        scoped ReadOnlySpan<byte> newValue)
+        => this.Replace(map, EncodeKey(key), oldValue, newValue);
+
+    /// <summary>
+    /// Writes many values of the same length for the key in one call, in maps with
+    /// <see cref="ValueMode.MultiSamelength"/> or another fixed-length multi-value mode.
+    /// Same as <c>put_multiple_samelength()</c> of the C++ API.
+    /// </summary>
+    /// <param name="valueLength">The length of each value.</param>
+    /// <param name="values">The values one after another, so its length is a multiple of <paramref name="valueLength"/>.</param>
+    /// <param name="allowPartial">
+    /// With <see cref="PutMode.InsertUnique"/>, whether an existing key returns 0 instead of throwing. Otherwise it
+    /// throws and, same as in the C++ API, breaks the transaction.
+    /// </param>
+    /// <returns>
+    /// The number of the values written. Unlike the C++ API, it is 0 when nothing is written because the key exists.
+    /// </returns>
+    /// <exception cref="KeyExistsException">
+    /// The key exists with <see cref="PutMode.InsertUnique"/>, and <paramref name="allowPartial"/> is false.
+    /// </exception>
+    public unsafe nuint PutMultipleSamelength(MapHandle map, scoped ReadOnlySpan<byte> key, int valueLength,
+        scoped ReadOnlySpan<byte> values, PutMode mode, bool allowPartial = false)
+    {
+        var count = MultipleCount(valueLength, values);
+
+        fixed (byte* keyPtr = key)
+        fixed (byte* valuesPtr = values)
+        {
+            var keySpan = new MDBX_val(keyPtr, key);
+            var args = stackalloc MDBX_val[2];
+            args[0] = new MDBX_val(valuesPtr, (nuint)valueLength);
+            args[1] = new MDBX_val(null, count);
+
+            var errorCode = Native.mdbx_put_multiple(this.handle, map.Dbi, in keySpan, args,
+                (MDBX_put_flags)mode | MDBX_put_flags.MDBX_MULTIPLE);
+
+            this.CompleteMultiple(errorCode, allowPartial);
+            return errorCode == MDBX_error.MDBX_KEYEXIST ? 0 : args[1].iov_len;
+        }
+    }
+
+    /// <summary>
+    /// Writes many values of the same type for the key in one call, in maps with
+    /// <see cref="ValueMode.MultiSamelength"/> or another fixed-length multi-value mode.
+    /// Same as <c>put_multiple_samelength()</c> of the C++ API.
+    /// </summary>
+    /// <param name="allowPartial">
+    /// With <see cref="PutMode.InsertUnique"/>, whether an existing key returns 0 instead of throwing. Otherwise it
+    /// throws and, same as in the C++ API, breaks the transaction.
+    /// </param>
+    /// <returns>
+    /// The number of the values written. Unlike the C++ API, it is 0 when nothing is written because the key exists.
+    /// </returns>
+    /// <exception cref="KeyExistsException">
+    /// The key exists with <see cref="PutMode.InsertUnique"/>, and <paramref name="allowPartial"/> is false.
+    /// </exception>
+    public unsafe nuint PutMultipleSamelength<T>(MapHandle map, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<T> values,
+        PutMode mode, bool allowPartial = false)
+        where T : unmanaged
+        => this.PutMultipleSamelength(map, key, sizeof(T), MemoryMarshal.AsBytes(values), mode, allowPartial);
+
+    /// <inheritdoc cref="PutMultipleSamelength{T}(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{T}, PutMode, bool)"/>
+    public nuint PutMultipleSamelength<T>(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<T> values,
+        PutMode mode, bool allowPartial = false)
+        where T : unmanaged
+        => this.PutMultipleSamelength(map, EncodeKey(key), values, mode, allowPartial);
+
+    /// <summary>Returns the number of the values for <c>MDBX_MULTIPLE</c>, checking the arguments.</summary>
+    internal static nuint MultipleCount(int valueLength, scoped ReadOnlySpan<byte> values)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(valueLength);
+
+        if (values.Length % valueLength != 0)
+        {
+            throw new ArgumentException("The length of the values must be a multiple of the value length.", nameof(values));
+        }
+
+        return (nuint)(values.Length / valueLength);
+    }
+
+    /// <summary>
+    /// Completes a write of many values. Same as the C++ API, breaks the transaction on an existing key, unless
+    /// <paramref name="allowPartial"/>.
+    /// </summary>
+    internal void CompleteMultiple(MDBX_error errorCode, bool allowPartial)
+    {
+        if (errorCode == MDBX_error.MDBX_SUCCESS || (errorCode == MDBX_error.MDBX_KEYEXIST && allowPartial))
+        {
+            return;
+        }
+
+        if (errorCode == MDBX_error.MDBX_KEYEXIST)
+        {
+            Native.mdbx_txn_break(this.handle);
+        }
+
+        Exceptions.ThrowOnError(errorCode);
+    }
+
     // Overloads for integer keys of maps with KeyMode.Ordinal, which are stored in the native byte order.
 
     /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})"/>
@@ -750,6 +936,50 @@ public sealed class Txn : IDisposable
     /// <inheritdoc cref="TryUpdateReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
     public bool TryUpdateReserve(MapHandle map, ulong key, int length, out Span<byte> value)
         => this.TryUpdateReserve(map, IntegerKey.AsBytes(in key), length, out value);
+
+    /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte}, out nuint)"/>
+    public ReadOnlySpan<byte> Get(MapHandle map, uint key, out nuint valuesCount)
+        => this.Get(map, IntegerKey.AsBytes(in key), out valuesCount);
+
+    /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte}, out nuint)"/>
+    public ReadOnlySpan<byte> Get(MapHandle map, ulong key, out nuint valuesCount)
+        => this.Get(map, IntegerKey.AsBytes(in key), out valuesCount);
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte}, out nuint)"/>
+    public bool TryGet(MapHandle map, uint key, out ReadOnlySpan<byte> value, out nuint valuesCount)
+        => this.TryGet(map, IntegerKey.AsBytes(in key), out value, out valuesCount);
+
+    /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte}, out nuint)"/>
+    public bool TryGet(MapHandle map, ulong key, out ReadOnlySpan<byte> value, out nuint valuesCount)
+        => this.TryGet(map, IntegerKey.AsBytes(in key), out value, out valuesCount);
+
+    /// <inheritdoc cref="Append(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, bool)"/>
+    public void Append(MapHandle map, uint key, ReadOnlySpan<byte> value, bool multivalueOrderPreserved = true)
+        => this.Append(map, IntegerKey.AsBytes(in key), value, multivalueOrderPreserved);
+
+    /// <inheritdoc cref="Append(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, bool)"/>
+    public void Append(MapHandle map, ulong key, ReadOnlySpan<byte> value, bool multivalueOrderPreserved = true)
+        => this.Append(map, IntegerKey.AsBytes(in key), value, multivalueOrderPreserved);
+
+    /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>
+    public void Replace(MapHandle map, uint key, scoped ReadOnlySpan<byte> oldValue, scoped ReadOnlySpan<byte> newValue)
+        => this.Replace(map, IntegerKey.AsBytes(in key), oldValue, newValue);
+
+    /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>
+    public void Replace(MapHandle map, ulong key, scoped ReadOnlySpan<byte> oldValue, scoped ReadOnlySpan<byte> newValue)
+        => this.Replace(map, IntegerKey.AsBytes(in key), oldValue, newValue);
+
+    /// <inheritdoc cref="PutMultipleSamelength{T}(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{T}, PutMode, bool)"/>
+    public nuint PutMultipleSamelength<T>(MapHandle map, uint key, scoped ReadOnlySpan<T> values, PutMode mode,
+        bool allowPartial = false)
+        where T : unmanaged
+        => this.PutMultipleSamelength(map, IntegerKey.AsBytes(in key), values, mode, allowPartial);
+
+    /// <inheritdoc cref="PutMultipleSamelength{T}(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{T}, PutMode, bool)"/>
+    public nuint PutMultipleSamelength<T>(MapHandle map, ulong key, scoped ReadOnlySpan<T> values, PutMode mode,
+        bool allowPartial = false)
+        where T : unmanaged
+        => this.PutMultipleSamelength(map, IntegerKey.AsBytes(in key), values, mode, allowPartial);
 
     /// <summary>Commits the transaction.</summary>
     public void Commit()

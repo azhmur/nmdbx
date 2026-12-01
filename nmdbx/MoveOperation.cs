@@ -66,3 +66,16 @@ public enum BunchDelete
     DeleteAfterExcluding = MDBX_bunch_action.MDBX_DELETE_AFTER_EXCLUDING,
     DeleteWhole = MDBX_bunch_action.MDBX_DELETE_WHOLE,
 }
+
+/// <summary>The mode of a write, same as <c>mdbx::put_mode</c> of the C++ API.</summary>
+public enum PutMode : uint
+{
+    /// <summary>Insert only unique keys.</summary>
+    InsertUnique = MDBX_put_flags.MDBX_NOOVERWRITE,
+
+    /// <summary>Insert or update.</summary>
+    Upsert = MDBX_put_flags.MDBX_UPSERT,
+
+    /// <summary>Update existing, don't insert new.</summary>
+    Update = MDBX_put_flags.MDBX_CURRENT,
+}
