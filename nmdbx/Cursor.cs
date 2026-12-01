@@ -4,11 +4,11 @@ namespace libmdbx;
 
 /// <summary>A cursor, same as <c>mdbx::cursor_managed</c> of the C++ API.</summary>
 /// <remarks>
-/// The keys and values returned as <see cref="ReadOnlySpan{T}"/> point into the memory-mapped database without
-/// copying. They are valid only until the next change made by the transaction of the cursor (including the changes
-/// made through any cursor, e.g. <see cref="Put(ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/> or
-/// <see cref="Erase(bool)"/>) or the end of the transaction, whichever comes first. Using them afterwards reads stale
-/// data or crashes the process. To keep a key or a value longer, copy it with <c>ToArray()</c>.
+/// Database-backed keys and values returned as <see cref="ReadOnlySpan{T}"/> are borrowed. Use them before the next
+/// update made through the transaction or any of its cursors and before the transaction ends.
+/// Discard borrowed spans before <see cref="Txn.ParkReading"/> or before the transaction is used as the target of
+/// <see cref="Txn.CloneTo"/>. Read fresh keys and values once the transaction resumes or restarts.
+/// To keep a key or value longer, copy it with <c>ToArray()</c>.
 /// </remarks>
 public sealed class Cursor : IDisposable
 {
@@ -26,6 +26,8 @@ public sealed class Cursor : IDisposable
 
     public CursorSafeHandle Handle => this.handle;
 
+    /// <summary>Reuses this cursor for the same map in a new transaction.</summary>
+    /// <param name="txn">A transaction from the environment in which the cursor was opened.</param>
     public void Renew(Txn txn)
     {
         Exceptions.ThrowOnError(Native.mdbx_cursor_renew(txn.Handle, this.handle));
@@ -531,12 +533,12 @@ public sealed class Cursor : IDisposable
 
     /// <summary>Retrieves multiple items at once, from a table without MDBX_DUPSORT.</summary>
     /// <param name="items">
-    /// The buffer for keys and values, which are stored alternately. The memory they point to is valid
-    /// until the end of the transaction or the next change made by it.
+    /// The buffer for alternating keys and values. Each item points to borrowed database memory.
     /// </param>
     /// <param name="operation"><see cref="MoveOperation.First"/> or <see cref="MoveOperation.Next"/>.</param>
     /// <param name="isLast">Whether there are no items left.</param>
     /// <returns>The number of key/value pairs stored into the buffer.</returns>
+    /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public unsafe int GetBatch(Span<MDBX_val> items, MoveOperation operation, out bool isLast)
     {
         fixed (MDBX_val* itemsPtr = items)

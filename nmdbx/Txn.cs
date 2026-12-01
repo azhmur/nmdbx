@@ -7,10 +7,13 @@ namespace libmdbx;
 
 /// <summary>A transaction, same as <c>mdbx::txn_managed</c> of the C++ API.</summary>
 /// <remarks>
-/// The values returned as <see cref="ReadOnlySpan{T}"/> point into the memory-mapped database without copying.
-/// They are valid only until the next change made by the transaction or its end, whichever comes first.
-/// The methods named <c>GetCopy</c>, <c>TryGetCopy</c> and the <c>TryGet</c> overloads which take a destination
-/// return copies, which stay valid.
+/// Values returned as <see cref="ReadOnlySpan{T}"/> are borrowed from the database. Use them before the next update
+/// made through the transaction or one of its cursors and before the transaction ends.
+/// Discard borrowed spans before calling <see cref="ParkReading"/> or using the transaction as the target of
+/// <see cref="CloneTo"/>. Read fresh values once the transaction resumes or restarts.
+/// To keep a value longer, use <see cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>,
+/// <see cref="TryGetCopy(MapHandle, ReadOnlySpan{byte}, out byte[])"/>, a <c>TryGet</c> overload with a destination,
+/// or <c>ToArray()</c> on the span.
 /// </remarks>
 public sealed class Txn : IDisposable
 {
@@ -60,6 +63,8 @@ public sealed class Txn : IDisposable
     /// Same as <see cref="Clone"/>, but reuses the handle of an existing read-only transaction,
     /// which is restarted on the MVCC-snapshot of this one.
     /// </summary>
+    /// <param name="target">A separate read-only transaction from the same environment as this transaction.</param>
+    /// <param name="context">The user context to associate with the target transaction.</param>
     public void CloneTo(Txn target, nint context = 0)
     {
         // Must be checked here: on this error mdbx_txn_clone resets the passed handle as a read-only one,
@@ -89,6 +94,7 @@ public sealed class Txn : IDisposable
     /// </summary>
     public ulong Id => Native.mdbx_txn_id(this.handle);
 
+    /// <summary>Opens a cursor for a map in this transaction's environment.</summary>
     public Cursor OpenCursor(MapHandle map) => new(this, map);
 
     /// <summary>
@@ -142,13 +148,7 @@ public sealed class Txn : IDisposable
     }
 
     /// <summary>Returns the value of the key, without copying it.</summary>
-    /// <remarks>
-    /// The returned span points into the memory-mapped database, so it is valid only until the next change made by
-    /// this transaction (<c>Put</c>, <c>Insert</c>, <c>Erase</c> etc.) or the end of the transaction, whichever comes
-    /// first. Using it afterwards reads stale data or crashes the process. To keep the value longer, copy it with
-    /// <see cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>, <see cref="TryGetCopy(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
-    /// or <c>ToArray()</c>.
-    /// </remarks>
+    /// <remarks><inheritdoc cref="Txn" path="/remarks/node()"/></remarks>
     /// <exception cref="NotFoundException">The key is not found.</exception>
     public unsafe ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<byte> key)
     {
@@ -483,6 +483,10 @@ public sealed class Txn : IDisposable
     /// <param name="autoUnpark">
     /// Whether the transaction may be used again without calling <see cref="UnparkReading"/>.
     /// </param>
+    /// <remarks>
+    /// Discard all borrowed spans from the transaction and its cursors before parking. A writer can reclaim pages
+    /// from the parked snapshot even when automatic unparking is enabled. Read fresh values after resuming.
+    /// </remarks>
     public void ParkReading(bool autoUnpark = true)
     {
         Exceptions.ThrowOnError(Native.mdbx_txn_park(this.handle, autoUnpark));

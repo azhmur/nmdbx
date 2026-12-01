@@ -4,6 +4,11 @@ namespace libmdbx;
 /// The handle of a key-value map (table), same as <c>mdbx::map_handle</c> of the C++ API.
 /// Returned by <see cref="Txn.OpenMap(string?, KeyMode, ValueMode)"/> and <see cref="Txn.CreateMap"/>.
 /// </summary>
+/// <remarks>
+/// Use the handle only with transactions and cursors from the open <see cref="Env"/> that supplied it.
+/// Open the map again after reopening the database. Equality compares the numeric DBI, so handles from
+/// different environments can compare equal and refer to different maps.
+/// </remarks>
 /// <param name="Dbi">The DBI of the C API.</param>
 public readonly record struct MapHandle(uint Dbi);
 

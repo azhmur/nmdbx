@@ -3,6 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace libmdbx;
 
+/// <summary>A libmdbx database environment.</summary>
+/// <remarks>
+/// Dispose all cursors and finish all transactions before closing or disposing the environment.
+/// Closing releases the database's memory mapping, so using a live transaction or cursor afterward can crash the process.
+/// </remarks>
 public sealed class Env : IDisposable
 {
     private readonly EnvSafeHandle safeHandle;
@@ -66,13 +71,22 @@ public sealed class Env : IDisposable
 
     public EnvSafeHandle Handle => this.safeHandle;
 
+    /// <summary>Closes the environment.</summary>
+    /// <remarks>
+    /// Dispose all cursors and finish all transactions first. Use <see cref="Close"/> to receive native close errors.
+    /// </remarks>
     public void Dispose() => this.safeHandle.Dispose();
 
-    /// <summary>Closes the environment. Unlike <see cref="Dispose"/>, reports the errors.</summary>
+    /// <summary>Closes the environment and reports native close errors.</summary>
     /// <param name="dontSync">Whether to skip flushing the data to disk.</param>
+    /// <exception cref="SomethingBusyException">
+    /// A write transaction is active on another thread. The environment remains open, so the close can be retried
+    /// after the writer finishes.
+    /// </exception>
     /// <remarks>
-    /// On <see cref="SomethingBusyException"/> the environment stays open, so the call can be retried.
-    /// Does nothing if the environment is already closed.
+    /// Dispose all cursors and finish all transactions before calling this method.
+    /// Let other operations on the environment finish before closing it from a single thread.
+    /// If the environment is already closed, this method returns immediately.
     /// </remarks>
     public void Close(bool dontSync = false)
     {
