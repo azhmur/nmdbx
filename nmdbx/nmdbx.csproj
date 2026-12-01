@@ -13,7 +13,7 @@
     <!-- The tag the libmdbx submodule is checked out at, without the "v"; publish.yml checks they match -->
     <LibmdbxVersion>0.15.0</LibmdbxVersion>
     <!-- Bump for every release over the same libmdbx version; reset to 1 when LibmdbxVersion changes -->
-    <NmdbxRevision>1</NmdbxRevision>
+    <NmdbxRevision>2</NmdbxRevision>
     <VersionPrefix>$(LibmdbxVersion).$(NmdbxRevision)</VersionPrefix>
     <Authors>Anatoly Zhmur</Authors>
     <Description>.NET bindings for libmdbx, a fast, compact, embedded transactional key-value database. Includes native libmdbx builds for linux-x64, linux-arm64, win-x64, win-arm64 and osx-arm64.</Description>
