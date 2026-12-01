@@ -245,6 +245,20 @@ public class CursorTests
     }
 
     [Test]
+    [Arguments(MDBX_put_flags.MDBX_RESERVE)]
+    [Arguments(MDBX_put_flags.MDBX_MULTIPLE)]
+    public void Put_RejectsFlagsThatRequireNativeValueDescriptors(MDBX_put_flags flags)
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+
+        using var txn = db.Write();
+        using var cursor = txn.OpenCursor(dbi);
+        Assert.Throws<ArgumentException>(() => cursor.Put("a"u8, "value"u8, flags));
+        Assert.Throws<ArgumentException>(() => cursor.Put("a", "value"u8, flags | MDBX_put_flags.MDBX_NOOVERWRITE));
+    }
+
+    [Test]
     public async Task PutCountErase_ModifyTable()
     {
         using var db = new TestDatabase();

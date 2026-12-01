@@ -583,8 +583,14 @@ public sealed class Cursor : IDisposable
         return affected;
     }
 
+    /// <summary>Writes one value for the key using the specified flags.</summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="flags"/> includes <see cref="MDBX_put_flags.MDBX_RESERVE"/> or <see cref="MDBX_put_flags.MDBX_MULTIPLE"/>.
+    /// </exception>
     public unsafe void Put(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
     {
+        Exceptions.ValidateSpanWriteFlags(flags);
+
         fixed (byte* keyPtr = key)
         fixed (byte* valPtr = value)
         {
@@ -595,14 +601,17 @@ public sealed class Cursor : IDisposable
         }
     }
 
+    /// <inheritdoc cref="Put(ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(EncodeKey(key), value, flags);
 
     // Overloads for integer keys of maps with KeyMode.Ordinal, which are stored in the native byte order.
 
+    /// <inheritdoc cref="Put(ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(IntegerKey.AsBytes(in key), value, flags);
 
+    /// <inheritdoc cref="Put(ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(IntegerKey.AsBytes(in key), value, flags);
 

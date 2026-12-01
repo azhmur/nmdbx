@@ -367,8 +367,14 @@ public sealed class Txn : IDisposable
         }
     }
 
+    /// <summary>Writes one value for the key using the specified flags.</summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="flags"/> includes <see cref="MDBX_put_flags.MDBX_RESERVE"/> or <see cref="MDBX_put_flags.MDBX_MULTIPLE"/>.
+    /// </exception>
     public unsafe void Put(MapHandle map, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
     {
+        Exceptions.ValidateSpanWriteFlags(flags);
+
         fixed (byte* keyPtr = key)
         fixed (byte* valPtr = value)
         {
@@ -379,6 +385,7 @@ public sealed class Txn : IDisposable
         }
     }
 
+    /// <inheritdoc cref="Put(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(map, EncodeKey(key), value, flags);
 
@@ -500,9 +507,14 @@ public sealed class Txn : IDisposable
     }
 
     /// <summary>Replaces the value for a key, inserting it if it does not exist.</summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="flags"/> requests a reserved buffer, multiple values, or selection of a specific duplicate value.
+    /// </exception>
     public unsafe void Replace(MapHandle map, scoped ReadOnlySpan<byte> key, scoped ReadOnlySpan<byte> value,
         MDBX_put_flags flags = default)
     {
+        Exceptions.ValidateSpanWriteFlags(flags);
+
         if ((flags & (MDBX_put_flags.MDBX_CURRENT | MDBX_put_flags.MDBX_NOOVERWRITE)) ==
             (MDBX_put_flags.MDBX_CURRENT | MDBX_put_flags.MDBX_NOOVERWRITE))
         {
@@ -524,6 +536,7 @@ public sealed class Txn : IDisposable
         }
     }
 
+    /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Replace(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value,
         MDBX_put_flags flags = default)
         => this.Replace(map, EncodeKey(key), value, flags);
@@ -544,9 +557,11 @@ public sealed class Txn : IDisposable
     public bool TryGet(MapHandle map, ulong key, out ReadOnlySpan<byte> value)
         => this.TryGet(map, IntegerKey.AsBytes(in key), out value);
 
+    /// <inheritdoc cref="Put(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(MapHandle map, uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(map, IntegerKey.AsBytes(in key), value, flags);
 
+    /// <inheritdoc cref="Put(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(MapHandle map, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Put(map, IntegerKey.AsBytes(in key), value, flags);
 
@@ -570,9 +585,11 @@ public sealed class Txn : IDisposable
     public bool Erase(MapHandle map, ulong key, ReadOnlySpan<byte> value)
         => this.Erase(map, IntegerKey.AsBytes(in key), value);
 
+    /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Replace(MapHandle map, uint key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Replace(map, IntegerKey.AsBytes(in key), value, flags);
 
+    /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Replace(MapHandle map, ulong key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
         => this.Replace(map, IntegerKey.AsBytes(in key), value, flags);
 

@@ -20,6 +20,15 @@ internal static class Exceptions
         }
     }
 
+    public static void ValidateSpanWriteFlags(MDBX_put_flags flags)
+    {
+        var unsupported = flags & (MDBX_put_flags.MDBX_RESERVE | MDBX_put_flags.MDBX_MULTIPLE);
+        if (unsupported != 0)
+        {
+            throw new ArgumentException($"A span-based write cannot use {unsupported}.", nameof(flags));
+        }
+    }
+
     public static MdbxException Create(MDBX_error error)
     {
         string message;

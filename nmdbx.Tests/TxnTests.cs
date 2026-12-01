@@ -68,6 +68,19 @@ public class TxnTests
     }
 
     [Test]
+    [Arguments(MDBX_put_flags.MDBX_RESERVE)]
+    [Arguments(MDBX_put_flags.MDBX_MULTIPLE)]
+    public void Put_RejectsFlagsThatRequireNativeValueDescriptors(MDBX_put_flags flags)
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable();
+
+        using var txn = db.Write();
+        Assert.Throws<ArgumentException>(() => txn.Put(dbi, "a"u8, "value"u8, flags));
+        Assert.Throws<ArgumentException>(() => txn.Put(dbi, "a", "value"u8, flags | MDBX_put_flags.MDBX_NOOVERWRITE));
+    }
+
+    [Test]
     public async Task OpenMap_WithoutArguments_OpensMainTable()
     {
         using var db = new TestDatabase();
@@ -160,6 +173,18 @@ public class TxnTests
 
         await Assert.That(foundA).IsFalse();
         await Assert.That(foundB).IsTrue();
+    }
+
+    [Test]
+    [Arguments(MDBX_put_flags.MDBX_RESERVE)]
+    [Arguments(MDBX_put_flags.MDBX_MULTIPLE)]
+    public void Replace_RejectsFlagsThatRequireNativeValueDescriptors(MDBX_put_flags flags)
+    {
+        using var db = new TestDatabase();
+        var dbi = db.CreateTable("a");
+
+        using var txn = db.Write();
+        Assert.Throws<ArgumentException>(() => txn.Replace(dbi, "a"u8, "value"u8, flags));
     }
 
     [Test]
