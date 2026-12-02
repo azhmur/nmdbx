@@ -98,6 +98,52 @@ env.Close();
 Use `Close()` to receive native close errors. If it throws `SomethingBusyException`, the environment stays open. Let the
 writer finish on the thread that started it, then retry `Close()`.
 
+## Logging
+
+libmdbx logs messages at `MDBX_LOG_NOTICE` and above by default. It writes them to stderr, or on Windows to the
+debugger output when a debugger is attached. Creating a database and filling it prints lines like these:
+
+```
+dxb_read_header:20012 read meta: empty file (38, Reached the end of the file.)
+dxb_set_readahead:20399 readahead ON 0..3
+gc_alloc_ex:23299 try growth datafile to 4096 pages (+4032), pending-txnid 4, gc-reclaiming detent 0 (...)
+```
+
+To hide them, raise the log level once at startup, before opening an environment. The setting applies to the whole
+process.
+
+```csharp
+using nmdbx;
+
+Native.mdbx_setup_debug(MDBX_log_level.MDBX_LOG_WARN, MDBX_debug_flags.MDBX_DBG_DONTCHANGE,
+    Native.MDBX_LOGGER_DONTCHANGE);
+```
+
+`MDBX_LOG_WARN` keeps warnings and errors. `MDBX_LOG_ERROR` also hides warnings, and `MDBX_LOG_FATAL`, the lowest level,
+keeps only the message libmdbx logs before it aborts the process.
+
+To send the messages to your own logger instead, install a callback with `mdbx_setup_debug_nofmt()`. Keep the delegate
+and the buffer alive while the callback is installed:
+
+```csharp
+using System.Runtime.InteropServices;
+using nmdbx;
+
+static class MdbxLog
+{
+    const int BufferSize = 1024;
+
+    static readonly Native.MDBX_debug_func_nofmt Callback = Write;
+    static readonly nint Buffer = Marshal.AllocHGlobal(BufferSize);
+
+    public static void Install(MDBX_log_level level)
+        => Native.mdbx_setup_debug_nofmt(level, MDBX_debug_flags.MDBX_DBG_DONTCHANGE, Callback, Buffer, BufferSize);
+
+    static void Write(MDBX_log_level level, nint function, int line, nint msg, uint length)
+        => Console.Error.Write($"mdbx {level}: {Marshal.PtrToStringUTF8(msg, (int)length)}");
+}
+```
+
 ## Other .NET bindings for libmdbx
 
 - [mdbx.NET](https://github.com/wangjia184/mdbx.NET): the oldest binding, published on NuGet as [`mdbx.NET`](https://www.nuget.org/packages/mdbx.NET); not updated since 2018.
