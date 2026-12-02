@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace libmdbx;
+namespace nmdbx;
 
 [Flags]
 public enum MDBX_put_flags : uint

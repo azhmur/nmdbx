@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Bulk loading of sorted keys by appending with prefaulting, compared with regular insertion.

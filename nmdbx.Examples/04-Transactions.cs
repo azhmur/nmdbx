@@ -1,6 +1,6 @@
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Transactions: commit and abort; a read-only observer in a separate thread sees a stable snapshot (MVCC).

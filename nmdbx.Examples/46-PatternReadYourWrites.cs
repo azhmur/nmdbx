@@ -1,6 +1,6 @@
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Reading its own uncommitted changes within a transaction, which other readers see only after the commit.

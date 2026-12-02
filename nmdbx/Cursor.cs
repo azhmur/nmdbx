@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>A cursor, same as <c>mdbx::cursor_managed</c> of the C++ API.</summary>
 /// <remarks>

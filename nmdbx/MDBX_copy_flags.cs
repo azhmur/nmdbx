@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /* Environment copy flags, see mdbx_env_copy() and mdbx_env_copy2fd(). */
 [Flags]

@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Recovery after a crash of a writer in the middle of a transaction, and opening in the recovery mode.

@@ -1,4 +1,4 @@
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Port of examples/c++/15-fork-resurrect.c++ from libmdbx, which continues to use an environment in a child

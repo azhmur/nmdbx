@@ -1,6 +1,6 @@
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Setting and reading the limits of the garbage collector, under a load of long values.

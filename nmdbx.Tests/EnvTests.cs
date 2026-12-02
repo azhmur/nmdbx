@@ -1,6 +1,6 @@
 using TUnit.Core.Enums;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 public class EnvTests
 {

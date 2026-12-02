@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /* \brief Information about the transaction
  * \see mdbx_txn_info */

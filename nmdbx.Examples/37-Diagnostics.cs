@@ -1,6 +1,6 @@
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Diagnostics: the information about a transaction, the list of readers and the latency of a commit.

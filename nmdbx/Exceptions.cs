@@ -1,6 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 internal static class Exceptions
 {

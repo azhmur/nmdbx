@@ -1,4 +1,4 @@
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>Configures libmdbx logging for the whole test run.</summary>
 public static class Logging

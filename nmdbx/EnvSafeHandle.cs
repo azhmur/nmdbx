@@ -1,6 +1,6 @@
 ﻿using Microsoft.Win32.SafeHandles;
 
-namespace libmdbx;
+namespace nmdbx;
 
 public sealed class EnvSafeHandle : SafeHandleZeroOrMinusOneIsInvalid
 {

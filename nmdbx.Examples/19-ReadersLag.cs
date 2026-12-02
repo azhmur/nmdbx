@@ -1,6 +1,6 @@
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// A reader holds a snapshot while commits of a writer increase its lag, which is shown by the list of readers.

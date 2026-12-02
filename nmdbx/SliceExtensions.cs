@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>
 /// Conversions of keys and values, same as <c>as_string()</c>, <c>as_uint64()</c> etc. of <c>mdbx::slice</c>

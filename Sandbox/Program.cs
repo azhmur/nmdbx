@@ -1,4 +1,4 @@
-﻿using libmdbx;
+﻿using nmdbx;
 using System.Diagnostics;
 using System.Text;
 

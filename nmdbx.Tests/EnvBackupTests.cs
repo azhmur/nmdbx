@@ -1,6 +1,6 @@
-using static libmdbx.Tests.TestDatabase;
+using static nmdbx.Tests.TestDatabase;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>Online backup, changing the flags of an open environment, and the information seen by a transaction.</summary>
 public class EnvBackupTests

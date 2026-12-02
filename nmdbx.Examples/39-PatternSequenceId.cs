@@ -1,7 +1,7 @@
 using System.Text;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// The pattern of issuing increasing identifiers: a counter stored in the database is incremented in the same

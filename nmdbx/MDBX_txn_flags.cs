@@ -1,4 +1,4 @@
-﻿namespace libmdbx;
+﻿namespace nmdbx;
 
 [Flags]
 public enum MDBX_txn_flags : uint

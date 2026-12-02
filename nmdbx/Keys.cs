@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>
 /// Value-to-Key functions to avoid using custom comparators, ported from libmdbx.

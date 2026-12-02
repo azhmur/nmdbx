@@ -1,7 +1,7 @@
 using System.Text;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// An inverted index "word - list of document IDs" over a DUPSORT table.

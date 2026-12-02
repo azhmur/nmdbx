@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>A transaction, same as <c>mdbx::txn_managed</c> of the C++ API.</summary>
 /// <remarks>

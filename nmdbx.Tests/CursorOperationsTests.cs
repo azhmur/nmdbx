@@ -1,6 +1,6 @@
-using static libmdbx.Tests.TestDatabase;
+using static nmdbx.Tests.TestDatabase;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>Clone and assign, bind and unbind, predicate scans, position comparison, distance, scrolling, distribution.</summary>
 public class CursorOperationsTests

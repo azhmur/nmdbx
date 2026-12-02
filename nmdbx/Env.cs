@@ -1,7 +1,7 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>A libmdbx database environment.</summary>
 /// <remarks>

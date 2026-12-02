@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>The cursor operations, same as <c>mdbx::cursor::move_operation</c> of the C++ API.</summary>
 public enum MoveOperation

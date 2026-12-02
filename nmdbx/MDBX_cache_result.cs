@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>Pair of error code and cache status as a result of <c>mdbx_cache_get()</c>.</summary>
 [StructLayout(LayoutKind.Sequential)]

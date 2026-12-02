@@ -1,7 +1,7 @@
 using System.Text;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Safe deletion of values in a DUPSORT table with two cursors: one iterates, the other one deletes.

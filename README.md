@@ -84,7 +84,7 @@ afterward can crash the process.
 Nest the cursor and transaction scopes inside the environment's scope.
 
 ```csharp
-using libmdbx;
+using nmdbx;
 
 using var env = new Env(path, new OperateParameters());
 using (var txn = env.StartRead())

@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>An environment in its own temporary directory, so tests can run in parallel.</summary>
 internal sealed class TestDatabase : IDisposable

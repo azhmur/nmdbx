@@ -1,6 +1,6 @@
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// CRUD: insertion without overwriting, upsert, update and deletion; MDBX_KEYEXIST and MDBX_NOTFOUND

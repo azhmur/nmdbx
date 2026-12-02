@@ -1,6 +1,6 @@
-using static libmdbx.Tests.TestDatabase;
+using static nmdbx.Tests.TestDatabase;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>Reusing read handles, committing without ending, turning transactions read-only and back, and abort latency.</summary>
 public class TxnLifecycleTests

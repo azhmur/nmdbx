@@ -1,7 +1,7 @@
 using System.Text;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// The C# API: disposable environments, transactions and cursors, typed operations and typed exceptions,

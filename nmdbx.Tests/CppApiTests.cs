@@ -1,6 +1,6 @@
-using static libmdbx.Tests.TestDatabase;
+using static nmdbx.Tests.TestDatabase;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>The members which mirror the C++ API of libmdbx.</summary>
 public class CppApiTests

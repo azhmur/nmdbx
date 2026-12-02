@@ -1,7 +1,7 @@
 using System.Text;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Cursors: forward iteration (FIRST/NEXT) and backward (LAST/PREV),

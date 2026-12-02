@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>Compares the C# implementations with the native ones.</summary>
 public class KeysTests

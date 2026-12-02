@@ -1,7 +1,7 @@
 using System.Text;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Multi-values of the same length (DUPSORT | DUPFIXED), the exact search of a key/value pair (GET_BOTH)

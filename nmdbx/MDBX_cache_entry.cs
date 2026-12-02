@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>Lightweight transparent cache entry used by <see cref="Txn.GetCached(MapHandle, ReadOnlySpan{byte}, ref MDBX_cache_entry, bool)"/> and <see cref="Txn.TryGetCached(MapHandle, ReadOnlySpan{byte}, ref MDBX_cache_entry, out ReadOnlySpan{byte}, out MDBX_cache_status, bool)"/>.</summary>
 /// <remarks>

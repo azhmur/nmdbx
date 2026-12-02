@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using static libmdbx.Tests.TestDatabase;
+using static nmdbx.Tests.TestDatabase;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>The methods of the C++ API for maps with multiple values per key.</summary>
 public class MultivalueTests

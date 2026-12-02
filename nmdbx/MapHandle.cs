@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>
 /// The handle of a key-value map (table), same as <c>mdbx::map_handle</c> of the C++ API.

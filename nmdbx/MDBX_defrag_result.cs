@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>The results of <see cref="Env.Defrag"/>.</summary>
 [StructLayout(LayoutKind.Sequential)]

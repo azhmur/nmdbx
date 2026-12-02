@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>A slot of the reader lock table, see <see cref="Env.EnumerateReaders"/>.</summary>
 /// <param name="Number">The serial number during the enumeration.</param>

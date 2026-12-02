@@ -1,6 +1,6 @@
-using static libmdbx.Tests.TestDatabase;
+using static nmdbx.Tests.TestDatabase;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>Map flags, sequences, canary, native comparators, range estimates, binary map names and extract.</summary>
 public class MapOperationsTests

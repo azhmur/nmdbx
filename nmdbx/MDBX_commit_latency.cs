@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /* \brief Latency of commit stages in 1/65536 of seconds units.
  * \warning This structure may be changed in future releases.

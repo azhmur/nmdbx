@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /* \brief Runtime debug flags
  *

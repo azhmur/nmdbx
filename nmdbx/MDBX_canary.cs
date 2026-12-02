@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>
 /// The four integer markers (aka "canary") associated with the environment, same as <c>MDBX_canary</c>.

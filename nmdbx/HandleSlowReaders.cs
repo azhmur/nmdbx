@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>The Handle-Slow-Readers callback, see <see cref="Env.SetHandleSlowReaders"/>.</summary>
 /// <returns>

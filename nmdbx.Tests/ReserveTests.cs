@@ -1,6 +1,6 @@
-using static libmdbx.Tests.TestDatabase;
+using static nmdbx.Tests.TestDatabase;
 
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>Writes with <see cref="MDBX_put_flags.MDBX_RESERVE"/>, same as the *_reserve() methods of the C++ API.</summary>
 public class ReserveTests

@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace libmdbx;
+namespace nmdbx;
 
 public enum MDBX_error : int
 {

@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>The scope of items removed by <see cref="Cursor.EraseBunch"/>.</summary>
 public enum MDBX_bunch_action

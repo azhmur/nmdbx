@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>Cache entry status returned by <c>mdbx_cache_get()</c>.</summary>
 public enum MDBX_cache_status : int

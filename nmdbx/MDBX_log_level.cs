@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /* Log level
  * \note Levels detailed than (great than) \ref MDBX_LOG_NOTICE

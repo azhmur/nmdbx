@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
 using System.Text;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// Packing two unsigned fields into a big-endian composite key, so the lexicographic order of keys matches

@@ -1,6 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct MDBX_val

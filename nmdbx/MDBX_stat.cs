@@ -1,6 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 [StructLayout(LayoutKind.Sequential)]
 public struct MDBX_stat

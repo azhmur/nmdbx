@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
 using System.Text;
-using static libmdbx.Examples.Example;
+using static nmdbx.Examples.Example;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>
 /// The pattern of a composite key (year, month) packed in the big-endian order, with a range query by year.

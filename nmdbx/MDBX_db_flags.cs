@@ -1,4 +1,4 @@
-﻿namespace libmdbx;
+﻿namespace nmdbx;
 
 [Flags]
 public enum MDBX_db_flags : uint

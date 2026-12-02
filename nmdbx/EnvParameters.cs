@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>
 /// The size limits of the database, same as <c>mdbx::env::geometry</c> of the C++ API.

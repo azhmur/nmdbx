@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace libmdbx;
+namespace nmdbx;
 
 internal static class IntegerKey
 {

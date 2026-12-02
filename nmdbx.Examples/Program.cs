@@ -1,5 +1,5 @@
-using libmdbx;
-using libmdbx.Examples;
+using nmdbx;
+using nmdbx.Examples;
 
 // Hide debug messages of the native library.
 Native.mdbx_setup_debug(MDBX_log_level.MDBX_LOG_WARN, MDBX_debug_flags.MDBX_DBG_DONTCHANGE, Native.MDBX_LOGGER_DONTCHANGE);

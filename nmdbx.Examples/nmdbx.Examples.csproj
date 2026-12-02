@@ -5,7 +5,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>libmdbx.Examples</RootNamespace>
+    <RootNamespace>nmdbx.Examples</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

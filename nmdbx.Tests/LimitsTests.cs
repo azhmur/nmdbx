@@ -1,4 +1,4 @@
-namespace libmdbx.Tests;
+namespace nmdbx.Tests;
 
 /// <summary>The limits of the sizes of keys and values, and the depth mask of multi-value maps.</summary>
 public class LimitsTests

@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace libmdbx;
+namespace nmdbx;
 
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct MDBX_envinfo

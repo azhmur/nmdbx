@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /// <summary>
 /// An error returned by libmdbx. The errors which have a dedicated exception class in the C++ API are thrown

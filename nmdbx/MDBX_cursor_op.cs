@@ -1,4 +1,4 @@
-namespace libmdbx;
+namespace nmdbx;
 
 /* \brief Cursor operations
  * This is the set of all operations for retrieving data using a cursor.

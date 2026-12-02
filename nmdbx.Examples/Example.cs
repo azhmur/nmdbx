@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 
-namespace libmdbx.Examples;
+namespace nmdbx.Examples;
 
 /// <summary>Common helpers of the examples.</summary>
 internal static class Example
