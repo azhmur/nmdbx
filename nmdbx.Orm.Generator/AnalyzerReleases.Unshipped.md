@@ -20,3 +20,6 @@ NMDBX012 | nmdbx.Orm | Error | Indexed member type is not supported
 NMDBX013 | nmdbx.Orm | Error | Primary key can't be indexed
 NMDBX014 | nmdbx.Orm | Error | Index map name is empty or not unique
 NMDBX015 | nmdbx.Orm | Error | Indexed members have the same name
+NMDBX016 | nmdbx.Orm | Error | Auto-incremented key must be an integer
+NMDBX017 | nmdbx.Orm | Error | Auto-incremented key is not writable
+NMDBX018 | nmdbx.Orm | Error | Auto-incremented entity must be a class

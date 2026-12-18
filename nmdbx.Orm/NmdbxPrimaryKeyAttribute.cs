@@ -41,4 +41,23 @@ public sealed class NmdbxPrimaryKeyAttribute : Attribute
     /// </para>
     /// </remarks>
     public bool StoreInValue { get; set; }
+
+    /// <summary>
+    /// Whether an entity inserted with the key 0 gets the next number of the sequence of its map, from 1, which is set
+    /// on the entity. For an <see cref="int"/>, <see cref="uint"/>, <see cref="long"/> or <see cref="ulong"/> key of a
+    /// class, which can be set.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>Insert</c>, <c>TryInsert</c> and <c>Upsert</c> assign the key; <c>Update</c> doesn't, so it doesn't find an
+    /// entity with the key 0. An entity written with a key of its own keeps it, and the sequence moves past it, so
+    /// later numbers don't collide with it. The sequence moves only when the write succeeds: a failed insert sets the
+    /// key back to 0 and leaves no gap. Erased keys aren't reused.
+    /// </para>
+    /// <para>
+    /// The sequence is the one of <see cref="Txn.Sequence(MapHandle)"/>, so it's committed and aborted with the
+    /// transaction. Clearing the table with <c>Clear</c> keeps it.
+    /// </para>
+    /// </remarks>
+    public bool AutoIncrement { get; set; }
 }

@@ -269,6 +269,39 @@ public partial record Tag([property: Key(0), NmdbxPrimaryKey(StoreInValue = true
 To serialize with options other than `MessagePackSerializerOptions.Default`, pass them to `txn.Table<User>(options)`,
 and use the same options every time you access that map.
 
+### Auto-incremented keys
+
+With `[NmdbxPrimaryKey(AutoIncrement = true)]` on an `int`, `uint`, `long` or `ulong` key, an entity inserted with the
+key `0` gets the next number from the map's libmdbx sequence, starting at 1, and the number is set on the entity:
+
+```csharp
+[NmdbxEntity("orders")]
+[MessagePackObject]
+public partial class Order
+{
+    [IgnoreMember, NmdbxPrimaryKey(AutoIncrement = true)]
+    public long Id { get; set; }
+
+    [Key(0)]
+    public string Code { get; set; } = "";
+}
+
+var order = new Order { Code = "A-1" };
+orders.Insert(order);    // order.Id is 1, then 2 for the next one
+```
+
+- **Which writes assign a number:** `Insert`, `TryInsert` and `Upsert` assign one when the key is `0`. `Update` doesn't,
+  so it can't find an entity with the key `0`. Because `0` marks an entity as new, don't use it as a real key.
+- **Explicit keys:** an entity written with a key of its own keeps it. If the key is higher than the sequence, the
+  sequence moves up to it, so later numbers can't collide with it. Negative keys are allowed and don't affect the
+  sequence.
+- **No gaps from failures:** the sequence moves only when the write succeeds. A failed insert, for example on a unique
+  index, sets the key back to `0` and doesn't use up a number.
+- **Transactions:** the sequence is committed and aborted with the transaction.
+- **No reuse:** keys of erased entities aren't given again, even after `Clear`.
+- **Requirements:** the entity must be a class, because a struct's copy wouldn't get the key, and the key must be
+  settable.
+
 ### Secondary indexes
 
 Mark a property or field with `[NmdbxIndex]` to look entities up by its value, or with `[NmdbxIndex(Unique = true)]` so
@@ -354,6 +387,9 @@ mistakes as compile errors:
 | NMDBX013 | The primary key is indexed.                                                             |
 | NMDBX014 | An index map name is empty, or the same as the entity map or another index.            |
 | NMDBX015 | Two indexed members get the same generated name, such as `Code` and `code` (`ByCode`).  |
+| NMDBX016 | An auto-incremented key isn't an `int`, `uint`, `long` or `ulong`.                      |
+| NMDBX017 | An auto-incremented key can't be set: `init`, getter-only, or `readonly`.               |
+| NMDBX018 | An entity with an auto-incremented key is a struct.                                      |
 
 Warning NMDBX010 means the key is stored as the map key, but MessagePack also serializes it: it's public or has
 `[Key]`, and isn't marked `[IgnoreMember]`.

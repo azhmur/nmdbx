@@ -268,7 +268,14 @@ public readonly struct EntityTable<TEntity>
     /// <summary>Deletes all the entities and their indexes, keeping the maps.</summary>
     public void Clear()
     {
+        // Emptying a map resets its sequence, which auto-incremented keys keep, so they aren't given again.
+        var sequence = TEntity.AutoIncrement ? this.Txn.Sequence(this.Map) : 0;
         this.Txn.ClearMap(this.Map);
+        if (sequence != 0)
+        {
+            this.Txn.Sequence(this.map, sequence - this.Txn.Sequence(this.map));
+        }
+
         if (TEntity.Indexes.Count != 0)
         {
             foreach (var indexMap in this.WritableIndexMaps())
@@ -407,6 +414,60 @@ public readonly struct EntityTable<TEntity>
             throw new ArgumentNullException(nameof(entity));
         }
 
+        if (!TEntity.AutoIncrement || mode == PutMode.Update)
+        {
+            return this.PutCore(entity, mode);
+        }
+
+        // The next number for a new entity, or the entity's own key, which the sequence moves past. The sequence moves
+        // only after the write, so a failed one leaves no gap, and sets the key back.
+        var assigned = TEntity.IsKeyUnassigned(entity);
+        var sequenceKey = assigned ? this.NextSequenceKey() : TEntity.GetSequenceKey(entity);
+        if (assigned)
+        {
+            TEntity.SetSequenceKey(ref entity, sequenceKey);
+        }
+
+        var written = false;
+        try
+        {
+            written = this.PutCore(entity, mode);
+        }
+        finally
+        {
+            if (written && sequenceKey != 0)
+            {
+                var current = this.Txn.Sequence(this.map);
+                if (sequenceKey > current)
+                {
+                    this.Txn.Sequence(this.map, sequenceKey - current);
+                }
+            }
+            else if (assigned && !written)
+            {
+                TEntity.SetSequenceKey(ref entity, 0);
+            }
+        }
+
+        return written;
+    }
+
+    /// <summary>The number after the sequence of the map, which fits the type of the key.</summary>
+    private ulong NextSequenceKey()
+    {
+        var current = this.Txn.Sequence(this.Map);
+        var maximum = EntityKeys.MaxSequenceKey(TEntity.KeyType);
+        if (current >= maximum)
+        {
+            throw new OverflowException(
+                $"The keys of {typeof(TEntity).Name} are exhausted: the sequence of \"{TEntity.MapName}\" is at {current}.");
+        }
+
+        return current + 1;
+    }
+
+    private bool PutCore(TEntity entity, PutMode mode)
+    {
         Span<byte> keyBuffer = stackalloc byte[EntityKeys.BufferSize];
         var key = TEntity.EncodeKey(entity, keyBuffer);
 

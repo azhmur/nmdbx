@@ -113,14 +113,15 @@ public sealed class EntityGenerator : IIncrementalGenerator
             new EquatableArray<IndexModel>(indexes.ToArray()),
             HidesIndexes(type, context.SemanticModel.Compilation),
             TableAccessibility(type),
-            ExtensionsClass(type));
+            ExtensionsClass(type),
+            key.Value.AutoIncrement);
 
         // Warnings only.
         return new EntityResult(entity, new EquatableArray<DiagnosticInfo>(diagnostics.ToArray()));
     }
 
     /// <summary>Finds the single primary key, declared in the type or its base types, and checks it.</summary>
-    private static (ISymbol Member, ITypeSymbol Type, bool StoreInValue)? FindPrimaryKey(INamedTypeSymbol type,
+    private static (ISymbol Member, ITypeSymbol Type, bool StoreInValue, bool AutoIncrement)? FindPrimaryKey(INamedTypeSymbol type,
         Compilation compilation, Location typeLocation, string typeName, List<DiagnosticInfo> diagnostics)
     {
         var keys = MarkedMembers(type, PrimaryKeyAttribute);
@@ -142,6 +143,8 @@ public sealed class EntityGenerator : IIncrementalGenerator
         // False by default: the key is stored only as the map key.
         var storeInValue = keyAttribute.NamedArguments.Any(argument =>
             argument is { Key: "StoreInValue", Value.Value: true });
+        var autoIncrement = keyAttribute.NamedArguments.Any(argument =>
+            argument is { Key: "AutoIncrement", Value.Value: true });
         var keyName = $"{keyMember.ContainingType.Name}.{keyMember.Name}";
         var location = keyMember.Locations.FirstOrDefault(location => location.IsInSource) ?? typeLocation;
         var hadErrors = HasErrors(diagnostics);
@@ -191,7 +194,29 @@ public sealed class EntityGenerator : IIncrementalGenerator
                 keyType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)));
         }
 
-        return !hadErrors && !HasErrors(diagnostics) ? (keyMember, keyType, storeInValue) : null;
+        if (autoIncrement)
+        {
+            if (keyType.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_UInt32
+                or SpecialType.System_Int64 or SpecialType.System_UInt64))
+            {
+                diagnostics.Add(DiagnosticInfo.Create(Diagnostics.AutoIncrementKeyType, location, keyName,
+                    keyType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)));
+            }
+
+            // A key which isn't writable is reported for StoreInValue = false already.
+            if (storeInValue && !writable)
+            {
+                diagnostics.Add(DiagnosticInfo.Create(Diagnostics.UnwritableAutoIncrementKey, location, keyName, typeName));
+            }
+
+            // The caller's copy of a struct wouldn't get the assigned key.
+            if (type.TypeKind == TypeKind.Struct)
+            {
+                diagnostics.Add(DiagnosticInfo.Create(Diagnostics.AutoIncrementStruct, location, typeName));
+            }
+        }
+
+        return !hadErrors && !HasErrors(diagnostics) ? (keyMember, keyType, storeInValue, autoIncrement) : null;
     }
 
     /// <summary>
@@ -542,6 +567,20 @@ public sealed class EntityGenerator : IIncrementalGenerator
                 Line($"static void {contract}.SetKeyValue<TKey>(ref {entity.FullName} entity, TKey key, global::System.ReadOnlySpan<byte> encodedKey)");
                 Line($"    => entity.{entity.KeyMember} = ({entity.KeyType})(object)key!;");
             }
+        }
+
+        if (entity.AutoIncrement)
+        {
+            // The key 0 is a new entity's, which gets the next number of the sequence.
+            var key = $"entity.{entity.KeyMember}";
+            Line("");
+            Line($"static bool {contract}.AutoIncrement => true;");
+            Line("");
+            Line($"static bool {contract}.IsKeyUnassigned({entity.FullName} entity) => {key} == 0;");
+            Line("");
+            Line($"static ulong {contract}.GetSequenceKey({entity.FullName} entity) => {key} > 0 ? (ulong){key} : 0UL;");
+            Line("");
+            Line($"static void {contract}.SetSequenceKey(ref {entity.FullName} entity, ulong key) => {key} = checked(({entity.KeyType})key);");
         }
 
         if (entity.Indexes.Length != 0)

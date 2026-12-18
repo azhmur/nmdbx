@@ -705,6 +705,66 @@ public class GeneratorTests
     }
 
     [Test]
+    public async Task AutoIncrement_GeneratesTheSequenceMembers()
+    {
+        var result = Run("""
+            [NmdbxEntity("a")]
+            [MessagePackObject]
+            public partial class A { [IgnoreMember, NmdbxPrimaryKey(AutoIncrement = true)] public uint Id { get; private set; } }
+
+            [NmdbxEntity("b")]
+            [MessagePackObject]
+            public partial class B { [IgnoreMember, NmdbxPrimaryKey] public long Id { get; set; } }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        var a = result.GeneratedSources.Single(source => source.Contains("<global::A>"));
+        await Assert.That(a).Contains("AutoIncrement => true;");
+        await Assert.That(a).Contains("IsKeyUnassigned(global::A entity) => entity.Id == 0;");
+        await Assert.That(a).Contains("SetSequenceKey(ref global::A entity, ulong key) => entity.Id = checked((uint)key);");
+        await Assert.That(result.GeneratedSources.Single(source => source.Contains("<global::B>"))).DoesNotContain("AutoIncrement");
+    }
+
+    [Test]
+    [Arguments("string")]
+    [Arguments("System.Guid")]
+    public async Task AutoIncrement_NotAnInteger_ReportsNmdbx016(string type)
+    {
+        var result = Run($$"""
+            [NmdbxEntity("a")]
+            [MessagePackObject]
+            public partial class A { [IgnoreMember, NmdbxPrimaryKey(AutoIncrement = true)] public {{type}} Id { get; set; } = default!; }
+            """);
+
+        await Assert.That(result.Ids).IsEquivalentTo(["NMDBX016"]);
+    }
+
+    [Test]
+    public async Task AutoIncrement_Unwritable_ReportsNmdbx017()
+    {
+        var result = Run("""
+            [NmdbxEntity("a")]
+            [MessagePackObject]
+            public partial record A([property: Key(0), NmdbxPrimaryKey(AutoIncrement = true, StoreInValue = true)] int Id);
+            """);
+
+        await Assert.That(result.Ids).IsEquivalentTo(["NMDBX017"]);
+    }
+
+    [Test]
+    public async Task AutoIncrement_Struct_ReportsNmdbx018()
+    {
+        var result = Run("""
+            [NmdbxEntity("a")]
+            [MessagePackObject]
+            public partial struct A { [IgnoreMember, NmdbxPrimaryKey(AutoIncrement = true)] public int Id; }
+            """);
+
+        await Assert.That(result.Ids).IsEquivalentTo(["NMDBX018"]);
+    }
+
+    [Test]
     public async Task GenericEntity_ReportsNmdbx007()
     {
         var result = Run("""

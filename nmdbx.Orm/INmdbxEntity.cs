@@ -39,6 +39,25 @@ public interface INmdbxEntity<TEntity>
     static virtual void SetKeyValue<TKey>(ref TEntity entity, TKey key, ReadOnlySpan<byte> encodedKey)
         => TEntity.SetKey(ref entity, encodedKey);
 
+    /// <summary>
+    /// Whether the primary key is assigned from the sequence of the map, see
+    /// <see cref="NmdbxPrimaryKeyAttribute.AutoIncrement"/>. False by default.
+    /// </summary>
+    static virtual bool AutoIncrement => false;
+
+    /// <summary>Whether the integer primary key of an auto-incremented entity is 0, which means it's not assigned yet.</summary>
+    static virtual bool IsKeyUnassigned(TEntity entity) => false;
+
+    /// <summary>
+    /// The integer primary key of an auto-incremented entity as a value of the sequence, or 0 if it's not positive,
+    /// which the sequence doesn't count.
+    /// </summary>
+    static virtual ulong GetSequenceKey(TEntity entity) => 0;
+
+    /// <summary>Sets the integer primary key of an auto-incremented entity, which fits the key type.</summary>
+    static virtual void SetSequenceKey(ref TEntity entity, ulong key)
+        => throw new NotSupportedException($"{typeof(TEntity).Name} has no auto-incremented key.");
+
     /// <summary>The indexes of the entity type, given by <see cref="NmdbxIndexAttribute"/>. None by default.</summary>
     static virtual IReadOnlyList<EntityIndexInfo<TEntity>> Indexes => Array.Empty<EntityIndexInfo<TEntity>>();
 }

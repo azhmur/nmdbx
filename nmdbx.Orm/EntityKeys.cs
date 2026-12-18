@@ -259,6 +259,13 @@ public static class EntityKeys
         }
     }
 
+    /// <summary>The largest auto-incremented key of the integer type.</summary>
+    internal static ulong MaxSequenceKey(Type keyType)
+        => keyType == typeof(int) ? int.MaxValue
+            : keyType == typeof(uint) ? uint.MaxValue
+            : keyType == typeof(long) ? long.MaxValue
+            : ulong.MaxValue;
+
     /// <summary>
     /// The values of a map from index values to primary keys of the type, sorted the way the primary keys are.
     /// </summary>

@@ -95,6 +95,26 @@ internal static class Diagnostics
         "More than one indexed member gets the generated name '{0}' as a member of the table of '{1}'",
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor AutoIncrementKeyType = new(
+        "NMDBX016",
+        "Auto-incremented key must be an integer",
+        "The primary key '{0}' has AutoIncrement, so it must be an int, uint, long or ulong, not '{1}'",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnwritableAutoIncrementKey = new(
+        "NMDBX017",
+        "Auto-incremented key is not writable",
+        "The primary key '{0}' has AutoIncrement, so it must be a field which is not readonly or a property with a set "
+            + "accessor, accessible from '{1}', to get the assigned number",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor AutoIncrementStruct = new(
+        "NMDBX018",
+        "Auto-incremented entity must be a class",
+        "The entity type '{0}' has an auto-incremented key, so it must be a class: a copy of a struct passed to Insert "
+            + "wouldn't get the assigned key",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor EmptyMapName = new(
         "NMDBX008",
         "Map name must not be empty",

@@ -35,7 +35,8 @@ internal sealed record EntityModel(
     EquatableArray<IndexModel> Indexes,
     bool HidesIndexes,
     string? TableAccessibility,
-    string ExtensionsClass);
+    string ExtensionsClass,
+    bool AutoIncrement);
 
 /// <param name="Member">The name of the indexed member.</param>
 /// <param name="MemberAccess">The name of the member, escaped if it's a keyword.</param>
