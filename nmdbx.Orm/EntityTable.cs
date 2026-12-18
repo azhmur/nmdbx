@@ -360,8 +360,15 @@ public readonly struct EntityTable<TEntity>
     /// Each entity is read as the enumeration reaches it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Finish or dispose the enumeration before the transaction ends. A <c>foreach</c> over it allocates only the
     /// entities; LINQ boxes the enumerator.
+    /// </para>
+    /// <para>
+    /// In a read-only transaction, the records are read from the map in batches, which makes a scan faster: don't
+    /// park the transaction (<see cref="nmdbx.Txn.ParkReading"/>) while enumerating. A read-write transaction reads one
+    /// record per step, so the entities can be written while enumerating.
+    /// </para>
     /// </remarks>
     public Enumerable All() => new(this);
 
@@ -373,9 +380,13 @@ public readonly struct EntityTable<TEntity>
             return false;
         }
 
-        entity = reuse ? this.Populate(key, value, entity) : Read(key, value, this.options);
+        entity = this.Materialize(key, value, reuse, entity);
         return true;
     }
+
+    /// <summary>Deserializes the record: into a new entity, or into <paramref name="entity"/> itself to reuse it.</summary>
+    private TEntity Materialize(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool reuse, TEntity entity)
+        => reuse ? this.Populate(key, value, entity) : Read(key, value, this.options);
 
     private EntityIndex<TEntity, TValue> CreateIndex<TValue>(int position, EntityIndexInfo<TEntity> info)
     {
@@ -715,7 +726,7 @@ public readonly struct EntityTable<TEntity>
             return false;
         }
 
-        entity = reuse ? this.Populate(key, value, entity) : Read(key, value, this.options);
+        entity = this.Materialize(key, value, reuse, entity);
         return true;
     }
 
@@ -796,6 +807,13 @@ public readonly struct EntityTable<TEntity>
         private TEntity current;
         private bool started;
 
+        // In a read-only transaction: the keys and values of the records read ahead, the position of the next one,
+        // the number of items filled, and whether the map has no records after them.
+        private MDBX_val[]? readAhead;
+        private int next;
+        private int filled;
+        private bool lastBatch;
+
         internal Enumerator(EntityTable<TEntity> table, TEntity? instance, bool reuse)
         {
             this.table = table;
@@ -820,6 +838,13 @@ public readonly struct EntityTable<TEntity>
 
                 this.cursor = CursorCache.Rent(this.table.Txn, this.table.map);
                 operation = MoveOperation.First;
+
+                // The pages of a read-only transaction don't change, so the records read ahead stay valid while the
+                // caller's code runs between the steps. A read-write transaction could change them in between.
+                if (this.table.Txn.IsReadOnly)
+                {
+                    this.readAhead = ReadAhead.Rent();
+                }
             }
             else if (this.cursor is null)
             {
@@ -830,7 +855,10 @@ public readonly struct EntityTable<TEntity>
                 operation = MoveOperation.Next;
             }
 
-            if (this.table.TryRead(this.cursor, operation, this.reuse, ref this.current))
+            var found = this.readAhead is not null
+                ? this.TryReadAhead(operation)
+                : this.table.TryRead(this.cursor, operation, this.reuse, ref this.current);
+            if (found)
             {
                 return true;
             }
@@ -847,8 +875,40 @@ public readonly struct EntityTable<TEntity>
                 this.cursor = null;
             }
 
+            if (this.readAhead is not null)
+            {
+                ReadAhead.Return(this.readAhead);
+                this.readAhead = null;
+            }
+
             this.started = true;
             this.current = default!;
+        }
+
+        /// <summary>Reads the next entity from the records read ahead, reading the next batch when they run out.</summary>
+        private bool TryReadAhead(MoveOperation operation)
+        {
+            if (this.next == this.filled)
+            {
+                if (this.lastBatch)
+                {
+                    return false;
+                }
+
+                // First starts at the first record, as the cursor was just bound; Next at the record after the batch.
+                var records = this.cursor!.GetBatch(this.readAhead, operation, out this.lastBatch);
+                (this.next, this.filled) = (0, 2 * records);
+                if (records == 0)
+                {
+                    return false;
+                }
+            }
+
+            var key = this.readAhead![this.next].AsSpan();
+            var value = this.readAhead[this.next + 1].AsSpan();
+            this.next += 2;
+            this.current = this.table.Materialize(key, value, this.reuse, this.current);
+            return true;
         }
 
         void IEnumerator.Reset() => throw new NotSupportedException();

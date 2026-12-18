@@ -208,8 +208,10 @@ Reads, and writes of entities without collection indexes, allocate only the enti
   long one, is encoded on the stack or into a pooled buffer. If it isn't stored in the value, `Get` gives the entity
   the caller's string instead of decoding a new one.
 - **Enumerations:** `All()`, `Find()` and `Range()` return struct enumerables that reuse a cursor, so a `foreach`
-  allocates only the entities. LINQ methods box the enumerator: about 120 bytes for a table and 250 for an index, per
-  call.
+  allocates only the entities. LINQ methods box the enumerator: about 150 bytes for a table and 250 for an index, per
+  call. In a read-only transaction, `All()` reads the records in batches of 64, which makes a full scan about a third
+  faster; don't park the transaction while enumerating. A read-write transaction reads one record per step, so a
+  `foreach` can update the entities it enumerates.
 - **Writes:**
   - Rewriting an unchanged entity writes and allocates nothing.
   - Writes to an entity with indexes allocate only the stored entity they read to find the old index values.
