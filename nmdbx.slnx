@@ -2,5 +2,7 @@
   <Project Path="nmdbx.Examples/nmdbx.Examples.csproj" />
   <Project Path="nmdbx.Tests/nmdbx.Tests.csproj" />
   <Project Path="nmdbx/nmdbx.csproj" />
+  <Project Path="nmdbx.Orm/nmdbx.Orm.csproj" />
+  <Project Path="nmdbx.Orm.Generator/nmdbx.Orm.Generator.csproj" />
   <Project Path="Sandbox/Sandbox.csproj" />
 </Solution>

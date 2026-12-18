@@ -95,6 +95,9 @@ public sealed class Txn : IDisposable
     /// </summary>
     public ulong Id => Native.mdbx_txn_id(this.handle);
 
+    /// <summary>Whether the transaction is read-only.</summary>
+    public bool IsReadOnly => this.isReadOnly;
+
     /// <summary>Opens a cursor for a map in this transaction's environment.</summary>
     public Cursor OpenCursor(MapHandle map) => new(this, map);
 

@@ -144,6 +144,223 @@ static class MdbxLog
 }
 ```
 
+## Entities (nmdbx.Orm)
+
+The `nmdbx.Orm` package stores objects in maps. Each object is serialized with
+[MessagePack for C#](https://github.com/Cysharp/MessagePack-CSharp) v4 and keyed by its primary key. A source
+generator creates the mapping at compile time, so nmdbx.Orm uses no reflection. The package includes MessagePack with
+its own source generator and analyzers.
+
+```
+dotnet add package nmdbx.Orm
+```
+
+Mark a `partial` type with `[NmdbxEntity("map name")]` and exactly one property or field with `[NmdbxPrimaryKey]`.
+The type must also be serializable by MessagePack, for example with `[MessagePackObject]` and `[Key]`. The key is
+stored only as the map key, so leave it out of the value with `[IgnoreMember]`:
+
+```csharp
+using MessagePack;
+using nmdbx;
+using nmdbx.Orm;
+
+[NmdbxEntity("users")]
+[MessagePackObject]
+public partial class User
+{
+    [IgnoreMember, NmdbxPrimaryKey]
+    public long Id { get; set; }
+
+    [Key(0)]
+    public string Name { get; set; } = "";
+}
+
+// Each entity type has its own named map.
+using var env = new Env(path, new CreateParameters(), new OperateParameters { MaxMaps = 16 });
+
+using (var txn = env.StartWrite())
+{
+    var users = txn.Table<User>();
+    users.Insert(new User { Id = 1, Name = "Ann" });
+    users.Upsert(new User { Id = 2, Name = "Bob" });
+    txn.Commit();
+}
+
+using (var txn = env.StartRead())
+{
+    var users = txn.Table<User>();
+    var ann = users.Get(1L);
+    foreach (var user in users.All())
+    {
+        Console.WriteLine(user.Name);
+    }
+}
+```
+
+`EntityTable<TEntity>` has `Insert`, `TryInsert`, `Upsert`, `Update`, `Get`, `TryGet`, `Contains`, `Erase`, `All`,
+`Count` and `Clear`. They behave like the `Txn` methods of the same names: `Insert` throws `KeyExistsException`, while
+`Update` and `Get` throw `NotFoundException`. Pass a key of the exact type of the primary key: `Get(1L)` for a `long`
+key, since `Get(1)` passes an `int` and throws `ArgumentException`. The returned entities are copies, so they stay
+valid after the transaction ends.
+
+`EntityTable<T>` and `EntityIndex<T, TValue>` are small structs tied to their transaction, so getting them is cheap.
+Reads, and writes of entities without collection indexes, allocate only the entities they return or must read:
+
+- **Tables:** `txn.Table<T>()` allocates nothing. The first table of an entity with indexes in a read-write transaction
+  allocates one small array of index map handles, which later tables in the same transaction reuse. A table remembers
+  the maps it opened for its transaction, so don't drop or rename an entity's maps in a transaction that uses its table.
+- **Lookups:** `Get`, `TryGet`, `Contains` and index lookups allocate only the returned entity. A string key, even a
+  long one, is encoded on the stack or into a pooled buffer. If it isn't stored in the value, `Get` gives the entity
+  the caller's string instead of decoding a new one.
+- **Enumerations:** `All()`, `Find()` and `Range()` return struct enumerables that reuse a cursor, so a `foreach`
+  allocates only the entities. LINQ methods box the enumerator: about 120 bytes for a table and 250 for an index, per
+  call.
+- **Writes:**
+  - Rewriting an unchanged entity writes and allocates nothing.
+  - Writes to an entity with indexes allocate only the stored entity they read to find the old index values.
+  - Collection indexes compare elements in pooled buffers, and the generated code enumerates each collection by its
+    own type. A `List<T>`, array, `HashSet<T>` or `ImmutableArray<T>` doesn't box its enumerator, but a member typed
+    as an interface, such as `IReadOnlyList<T>`, does.
+
+To scan many entities without creating one per step, add `.Reusing()` to `All()`, `Find()` or `Range()`. Every step
+then deserializes into the same instance, optionally one you pass, as in `.Reusing(person)`:
+
+```csharp
+long total = 0;
+foreach (var person in people.ByCity.Find("Paris").Reusing())
+{
+    total += person.Age ?? 0;   // use it here; the next step overwrites it
+}
+```
+
+MessagePack overwrites the members in place and refills collections such as `List<T>`, so only strings and other
+immutable members are still allocated. In a benchmark of 100 entities with three collections each, the allocations
+went from 50 KB to 10 KB. Keep these rules:
+
+- **Don't keep the instance:** use it before the next step, and copy what you need. Don't collect the enumeration into
+  a list, which would hold the same object many times.
+- **Missing members:** a member that the stored data lacks, for example one added to the type after the entity was
+  written, keeps the previous entity's value.
+- **Positional records:** they can't be filled in place, so each step still creates a new one.
+
+A write transaction creates the entity's map if it doesn't exist. A read-only transaction treats a missing map as an
+empty table. `All()` returns entities in key order:
+
+| Primary key type                   | Order                                                      |
+|------------------------------------|------------------------------------------------------------|
+| `int`, `uint`, `long`, `ulong`     | Numeric. The map uses `KeyMode.Ordinal` keys.              |
+| `string`                           | Ordinal (UTF-8 bytes, which is Unicode code point order).  |
+| `Guid`                             | Same as its text form.                                     |
+| `byte[]`                           | Byte by byte.                                              |
+
+`Get`, `TryGet` and `All` set the primary key from the map key, so the key must be settable: a field that isn't
+`readonly`, or a property with a `set` accessor, which can be private. A key MessagePack wouldn't serialize anyway,
+such as a private field without `[Key]`, doesn't need `[IgnoreMember]`.
+
+Some keys can't be set after the entity is created: a positional record parameter, an `init` property, or a field of a
+`readonly` struct. Store those in the serialized value as well, with `StoreInValue = true`:
+
+```csharp
+[NmdbxEntity("tags")]
+[MessagePackObject]
+public partial record Tag([property: Key(0), NmdbxPrimaryKey(StoreInValue = true)] string Name, [property: Key(1)] int Uses);
+```
+
+To serialize with options other than `MessagePackSerializerOptions.Default`, pass them to `txn.Table<User>(options)`,
+and use the same options every time you access that map.
+
+### Secondary indexes
+
+Mark a property or field with `[NmdbxIndex]` to look entities up by its value, or with `[NmdbxIndex(Unique = true)]` so
+no two entities can share a value. `Insert`, `Upsert`, `Update`, `Erase` and `Clear` keep the indexes in sync in the
+same transaction:
+
+```csharp
+[NmdbxEntity("people")]
+[MessagePackObject]
+public partial class Person
+{
+    [IgnoreMember, NmdbxPrimaryKey]
+    public int Id { get; set; }
+
+    [Key(0), NmdbxIndex(Unique = true)]
+    public string? Email { get; set; }
+
+    [Key(1), NmdbxIndex]
+    public string City { get; set; } = "";
+
+    [Key(2), NmdbxIndex]
+    public int? Age { get; set; }
+}
+
+var people = txn.Table<Person>();
+var ann = people.ByEmail.Get("ann@example.com");
+foreach (var person in people.ByCity.Find("Paris")) { }    // in primary key order
+foreach (var person in people.ByAge.Range(18, 30)) { }     // in age order, both bounds included
+```
+
+The generator gives the table of an entity one member per index, named `By` and the member name, such as `ByEmail`.
+They're C# 14 extension properties, generated in a class next to the entity, so they're in scope wherever the entity
+is. They use no expression trees or reflection, and encode lookup values with generated code. Below C# 14, which is the
+default for .NET 8 projects, they're extension methods instead: `people.ByEmail()`. Set
+`<LangVersion>latest</LangVersion>` to get the properties on .NET 8 too.
+
+- **Accessibility:** a member is `public` for a public indexed member of a public entity, and `internal` otherwise. An
+  entity that isn't accessible outside its containing type, such as a private nested class, gets no table members.
+- **Other ways to get an index:** `people.Index(p => p.Email)` and `people.Index<long>("member")` also work, for
+  example for an entity that gets no table members. They find the index by its member name when called. The lambda
+  form builds an expression tree on every call, about 600 bytes, so prefer `ByEmail` or the name form in hot code.
+
+An index has `Get`, `TryGet`, `Contains`, `Find`, `Range`, `All` and `Count`. A null bound leaves a `Range` open on that
+side.
+
+- **Value types:** an indexed value can be any primary key type, ordered the same way, or a nullable `int`, `uint`,
+  `long`, `ulong` or `Guid`. Null values, including null strings and arrays, aren't indexed, so several entities can
+  have a null value in a unique index.
+- **Collections:** a member that's a collection of such values, such as `List<string> Tags` or `long[] Scores`, is
+  indexed by each distinct, non-null element. `articles.ByTags.Find("db")` returns every article tagged `db`, and
+  `ByTags` is an `EntityIndex<Article, string>`. `Range` and `All` return an entity once per matching element, and
+  `Count` counts elements. With `Unique = true`, no element can be in two entities. A write updates only the elements
+  that changed. A `byte[]` stays a single binary value.
+- **Unique conflicts:** writing an entity whose value another entity already has in a unique index throws
+  `KeyExistsException`. The check runs before anything is written, so a failed write changes nothing.
+- **Storage:** each index is a map of its own, named `"<entity map>.<member>"` unless you pass a name, as in
+  `[NmdbxIndex("people.by_age")]`. It maps each value to the entity's primary key. A non-unique index stores the primary
+  keys as multiple values per key, which limits a primary key to the maximum key size. Remember to count index maps in
+  `MaxMaps`.
+- **Adding an index:** when a write transaction opens a table whose index map doesn't exist yet, it builds the index from
+  the existing entities. A read-only transaction can't build it, so it throws `InvalidOperationException` until a write
+  transaction has opened the table once.
+- **Removing an index:** this leaves its map behind. Drop the map with `txn.DropMap`, because if you add the index back
+  later, it would find the old, outdated map.
+
+For each entity, the generator adds a `partial` declaration that implements `INmdbxEntity<TEntity>`. `txn.Table<T>()`
+requires that interface, so passing a type that isn't an entity doesn't compile. The generator reports mapping
+mistakes as compile errors:
+
+| ID       | Error                                                                                   |
+|----------|-----------------------------------------------------------------------------------------|
+| NMDBX001 | The entity type, or a type it's nested in, isn't `partial`.                             |
+| NMDBX002 | No member is marked with `[NmdbxPrimaryKey]`.                                           |
+| NMDBX003 | More than one member is marked with `[NmdbxPrimaryKey]`, including in base classes.     |
+| NMDBX004 | The primary key's type isn't one of the supported types listed above.                  |
+| NMDBX005 | `StoreInValue = true`, but the primary key is marked with `[IgnoreMember]`.            |
+| NMDBX006 | The primary key is static, has no getter, or is a private member of a base class.       |
+| NMDBX007 | The entity type, or a type it's nested in, is generic.                                  |
+| NMDBX008 | The map name is empty.                                                                  |
+| NMDBX009 | The key can't be set: `init`, getter-only, or `readonly`. Use `StoreInValue = true`.    |
+| NMDBX011 | An indexed member is static, has no getter, or is a private member of a base class.    |
+| NMDBX012 | An indexed member's type isn't supported.                                               |
+| NMDBX013 | The primary key is indexed.                                                             |
+| NMDBX014 | An index map name is empty, or the same as the entity map or another index.            |
+| NMDBX015 | Two indexed members get the same generated name, such as `Code` and `code` (`ByCode`).  |
+
+Warning NMDBX010 means the key is stored as the map key, but MessagePack also serializes it: it's public or has
+`[Key]`, and isn't marked `[IgnoreMember]`.
+
+The primary key can be private, and can be declared in a base class. To use an entity map with the `Txn` API, open it
+through `EntityTable<T>.Map`, encode keys with `EntityKeys.Encode`, and decode them with `EntityKeys.Decode*`.
+
 ## Other .NET bindings for libmdbx
 
 - [mdbx.NET](https://github.com/wangjia184/mdbx.NET): the oldest binding, published on NuGet as [`mdbx.NET`](https://www.nuget.org/packages/mdbx.NET); not updated since 2018.

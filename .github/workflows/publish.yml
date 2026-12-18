@@ -79,10 +79,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The commit time for the zip entries instead of the time of packing, so packing is reproducible
-          dotnet pack nmdbx/nmdbx.csproj --configuration Release --output "$RUNNER_TEMP/packages" \
-            -p:VersionSuffix="${{ steps.version.outputs.suffix }}" \
-            -p:DeterministicTimestamp="$(git log -1 --pretty=%ct)"
+          # The commit time for the zip entries instead of the time of packing, so packing is reproducible.
+          # nmdbx.Orm shares the version of nmdbx (Version.props) and depends on that exact version.
+          for project in nmdbx/nmdbx.csproj nmdbx.Orm/nmdbx.Orm.csproj; do
+            dotnet pack "$project" --configuration Release --output "$RUNNER_TEMP/packages" \
+              -p:VersionSuffix="${{ steps.version.outputs.suffix }}" \
+              -p:DeterministicTimestamp="$(git log -1 --pretty=%ct)"
+          done
 
       # Signed proof (Sigstore, keyless) that the packages were built by this workflow from this commit.
       # Before publishing, so a package is only published with its attestation. Verify one with:

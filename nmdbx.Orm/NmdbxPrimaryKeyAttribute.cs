@@ -1,0 +1,44 @@
+namespace nmdbx.Orm;
+
+/// <summary>
+/// Marks the property or the field of an entity whose value is the key of the entity in its map.
+/// An entity has exactly one primary key.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The supported types and the order of the keys in the map:
+/// <list type="bullet">
+/// <item><see cref="int"/>, <see cref="uint"/>, <see cref="long"/>, <see cref="ulong"/>: numeric order.
+/// The map is created with <see cref="KeyMode.Ordinal"/> keys.</item>
+/// <item><see cref="string"/>: byte-by-byte order of the UTF-8 encoding, which is the order of Unicode code points.</item>
+/// <item><see cref="Guid"/>: byte-by-byte order of the big-endian encoding, which is the order of the
+/// hexadecimal text form.</item>
+/// <item><c>byte[]</c>: byte-by-byte order.</item>
+/// </list>
+/// </para>
+/// <para>
+/// By default the key is stored only as the map key, and set from it when the entity is read, see
+/// <see cref="StoreInValue"/>. Don't change the key of a stored entity: <c>Erase</c> it and <c>Insert</c> it again
+/// with the new key.
+/// </para>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class NmdbxPrimaryKeyAttribute : Attribute
+{
+    /// <summary>
+    /// Whether the key is stored in the serialized entity too. False by default: the key is stored only as the key of
+    /// the map, and the entity is read with the key set from the map key.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With false, the member must be settable: a field which is not readonly, or a property with a <c>set</c>
+    /// accessor (which can be private). Mark it with <c>[IgnoreMember]</c> if MessagePack would serialize it,
+    /// i.e. if it's public or has <c>[Key]</c>. The source generator reports an error or a warning otherwise.
+    /// </para>
+    /// <para>
+    /// Set it to true for a key which can't be set after the entity is created, such as a parameter of a positional
+    /// record, an <c>init</c> property or a field of a readonly struct.
+    /// </para>
+    /// </remarks>
+    public bool StoreInValue { get; set; }
+}

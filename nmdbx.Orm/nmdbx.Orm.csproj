@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- The latest C# for net8.0 too, which builds the same sources; it does not affect consumers -->
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>nmdbx.Orm</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The same version as nmdbx, which the package depends on -->
+  <Import Project="../Version.props" />
+
+  <PropertyGroup>
+    <PackageId>nmdbx.Orm</PackageId>
+    <Authors>Anatoly Zhmur</Authors>
+    <Description>Basic object mapping for nmdbx: stores entities marked with [NmdbxEntity] in libmdbx maps, keyed by their [NmdbxPrimaryKey] member and serialized with MessagePack for C#. The mapping is made by a source generator, so it needs no reflection.</Description>
+    <PackageTags>mdbx;libmdbx;lmdb;key-value;database;embedded;orm;messagepack</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/azhmur/nmdbx</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/azhmur/nmdbx</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Not every member, nor every parameter, needs a doc comment -->
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <DebugType>embedded</DebugType>
+    <EmbedAllSources>true</EmbedAllSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\nmdbx\nmdbx.csproj" />
+    <!-- Built before packing, not referenced: the generator ships as the analyzer of the package -->
+    <ProjectReference Include="..\nmdbx.Orm.Generator\nmdbx.Orm.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\nmdbx.Orm.Generator\bin\$(Configuration)\netstandard2.0\nmdbx.Orm.Generator.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Not private, so applications get the source generator and the analyzers of MessagePack for their entities -->
+    <PackageReference Include="MessagePack" Version="4.1.1" PrivateAssets="none" />
+  </ItemGroup>
+
+</Project>

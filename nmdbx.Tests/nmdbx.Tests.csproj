@@ -5,14 +5,21 @@
     <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- The latest C# for net8.0 too, for the extension properties the generator makes for indexes -->
+    <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\nmdbx\nmdbx.csproj" />
+    <ProjectReference Include="..\nmdbx.Orm\nmdbx.Orm.csproj" />
+    <!-- Runs on the entities of the tests, and is referenced by the tests of its diagnostics -->
+    <ProjectReference Include="..\nmdbx.Orm.Generator\nmdbx.Orm.Generator.csproj" OutputItemType="Analyzer" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="TUnit" Version="1.87.12" />
+    <!-- Runs the generator on test sources: the Roslyn of the .NET 10 SDK, which compiles C# 14 -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
   </ItemGroup>
 
 </Project>
