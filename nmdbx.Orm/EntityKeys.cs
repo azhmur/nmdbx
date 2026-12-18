@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Unicode;
 
 namespace nmdbx.Orm;
 
@@ -47,57 +49,60 @@ public static class EntityKeys
     {
         ArgumentNullException.ThrowIfNull(key);
 
-        // The maximum size first, which is cheap, then the exact one, so keys of up to the buffer size fit.
-        return FitsBuffer(key, buffer.Length)
-            ? buffer[..Encoding.UTF8.GetBytes(key, buffer)]
-            : Encoding.UTF8.GetBytes(key);
+        return TryTranscode(key, buffer, out var written) ? buffer[..written] : Encoding.UTF8.GetBytes(key);
     }
-
-    private static bool FitsBuffer(string key, int size)
-        => Encoding.UTF8.GetMaxByteCount(key.Length) <= size || Encoding.UTF8.GetByteCount(key) <= size;
 
     /// <summary>
     /// Encodes a key of a type known at run time, like <c>Encode</c>, but a string too long for the buffer into an
-    /// array rented from <see cref="System.Buffers.ArrayPool{T}"/>, which the caller returns with <see cref="Return"/>.
+    /// array rented from <see cref="ArrayPool{T}"/>, which the caller returns with <see cref="Return"/>.
     /// </summary>
     internal static ReadOnlySpan<byte> EncodePooled<TKey>(TKey key, Span<byte> buffer, out byte[]? rented)
     {
-        rented = null;
-        if (typeof(TKey) == typeof(string) && key is string text && !FitsBuffer(text, buffer.Length))
+        if (typeof(TKey) == typeof(string) && key is string text)
         {
-            rented = System.Buffers.ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(text));
-            return rented.AsSpan(0, Encoding.UTF8.GetBytes(text, rented));
+            return EncodePooled(text, buffer, out rented);
         }
 
+        rented = null;
         return Encode(key, buffer);
     }
 
-    /// <summary>Same as <see cref="EncodePooled"/>, for an index value, which isn't indexed when null.</summary>
+    /// <summary>Same as <see cref="EncodePooled{TKey}"/>, for an index value, which isn't indexed when null.</summary>
     internal static bool TryEncodePooled(string? value, Span<byte> buffer, out ReadOnlySpan<byte> key, out byte[]? rented)
     {
-        rented = null;
         if (value is null)
         {
             key = default;
+            rented = null;
             return false;
         }
 
-        if (!FitsBuffer(value, buffer.Length))
-        {
-            rented = System.Buffers.ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(value));
-            key = rented.AsSpan(0, Encoding.UTF8.GetBytes(value, rented));
-            return true;
-        }
-
-        key = buffer[..Encoding.UTF8.GetBytes(value, buffer)];
+        key = EncodePooled(value, buffer, out rented);
         return true;
     }
+
+    private static ReadOnlySpan<byte> EncodePooled(string text, Span<byte> buffer, out byte[]? rented)
+    {
+        rented = null;
+        if (TryTranscode(text, buffer, out var written))
+        {
+            return buffer[..written];
+        }
+
+        rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(text));
+        return rented.AsSpan(0, Encoding.UTF8.GetBytes(text, rented));
+    }
+
+    // The same bytes as Encoding.UTF8, and a buffer which is too small is reported without allocating, unlike
+    // Encoding.TryGetBytes, which allocates then.
+    private static bool TryTranscode(string text, Span<byte> buffer, out int written)
+        => Utf8.FromUtf16(text, buffer, out _, out written) == OperationStatus.Done;
 
     internal static void Return(byte[]? rented)
     {
         if (rented is not null)
         {
-            System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented);
         }
     }
 

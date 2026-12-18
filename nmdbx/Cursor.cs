@@ -452,7 +452,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool Move(MoveOperation operation, ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value, out bool exact)
-        => this.MoveCore((MDBX_cursor_op)operation, EncodeKey(searchKey), searchValue, out key, out value, out exact);
+        => this.MoveCore((MDBX_cursor_op)operation, Utf8Keys.ToArray(searchKey), searchValue, out key, out value, out exact);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool Move(MoveOperation operation, uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -582,7 +582,7 @@ public sealed class Cursor : IDisposable
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyExact(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToKeyExact(EncodeKey(searchKey), out key, out value);
+        => this.ToKeyExact(Utf8Keys.ToArray(searchKey), out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyExact(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
@@ -599,7 +599,7 @@ public sealed class Cursor : IDisposable
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserThan(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToKeyLesserThan(EncodeKey(searchKey), out key, out value);
+        => this.ToKeyLesserThan(Utf8Keys.ToArray(searchKey), out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserThan(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
@@ -616,7 +616,7 @@ public sealed class Cursor : IDisposable
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserOrEqual(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToKeyLesserOrEqual(EncodeKey(searchKey), out key, out value);
+        => this.ToKeyLesserOrEqual(Utf8Keys.ToArray(searchKey), out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyLesserOrEqual(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
@@ -633,7 +633,7 @@ public sealed class Cursor : IDisposable
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyEqual(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToKeyEqual(EncodeKey(searchKey), out key, out value);
+        => this.ToKeyEqual(Utf8Keys.ToArray(searchKey), out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyEqual(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
@@ -650,7 +650,7 @@ public sealed class Cursor : IDisposable
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterOrEqual(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToKeyGreaterOrEqual(EncodeKey(searchKey), out key, out value);
+        => this.ToKeyGreaterOrEqual(Utf8Keys.ToArray(searchKey), out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterOrEqual(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
@@ -667,7 +667,7 @@ public sealed class Cursor : IDisposable
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterThan(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToKeyGreaterThan(EncodeKey(searchKey), out key, out value);
+        => this.ToKeyGreaterThan(Utf8Keys.ToArray(searchKey), out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToKeyGreaterThan(uint searchKey, out uint key, out ReadOnlySpan<byte> value)
@@ -712,7 +712,7 @@ public sealed class Cursor : IDisposable
 
     /// <inheritdoc cref="SeekMultipleSamelength(ReadOnlySpan{byte}, out ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>
     public bool SeekMultipleSamelength(ReadOnlySpan<char> searchKey, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> values)
-        => this.SeekMultipleSamelength(EncodeKey(searchKey), out key, out values);
+        => this.SeekMultipleSamelength(Utf8Keys.ToArray(searchKey), out key, out values);
 
     /// <summary>
     /// Returns the values of the current key from the current position. Same as <c>get_multiple_samelength()</c> of
@@ -783,7 +783,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserThan(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToExactKeyValueLesserThan(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToExactKeyValueLesserThan(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserThan(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -804,7 +804,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserOrEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToExactKeyValueLesserOrEqual(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToExactKeyValueLesserOrEqual(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueLesserOrEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -825,7 +825,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToExactKeyValueEqual(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToExactKeyValueEqual(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -846,7 +846,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterOrEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToExactKeyValueGreaterOrEqual(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToExactKeyValueGreaterOrEqual(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterOrEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -867,7 +867,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterThan(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToExactKeyValueGreaterThan(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToExactKeyValueGreaterThan(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToExactKeyValueGreaterThan(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -890,7 +890,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserThan(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToPairLesserThan(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToPairLesserThan(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserThan(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -911,7 +911,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserOrEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToPairLesserOrEqual(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToPairLesserOrEqual(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairLesserOrEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -932,7 +932,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToPairEqual(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToPairEqual(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -953,7 +953,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairExact(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToPairExact(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToPairExact(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairExact(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -974,7 +974,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterOrEqual(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToPairGreaterOrEqual(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToPairGreaterOrEqual(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterOrEqual(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -995,7 +995,7 @@ public sealed class Cursor : IDisposable
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterThan(ReadOnlySpan<char> searchKey, ReadOnlySpan<byte> searchValue,
         out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value)
-        => this.ToPairGreaterThan(EncodeKey(searchKey), searchValue, out key, out value);
+        => this.ToPairGreaterThan(Utf8Keys.ToArray(searchKey), searchValue, out key, out value);
 
     /// <remarks><inheritdoc cref="Cursor" path="/remarks/node()"/></remarks>
     public bool ToPairGreaterThan(uint searchKey, ReadOnlySpan<byte> searchValue,
@@ -1115,7 +1115,7 @@ public sealed class Cursor : IDisposable
 
     /// <inheritdoc cref="Put(ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
-        => this.Put(EncodeKey(key), value, flags);
+        => this.Put(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value, flags);
 
     // Overloads for integer keys of maps with KeyMode.Ordinal, which are stored in the native byte order.
 
@@ -1148,7 +1148,7 @@ public sealed class Cursor : IDisposable
     }
 
     /// <inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)"/>
-    public Span<byte> InsertReserve(scoped ReadOnlySpan<char> key, int length) => this.InsertReserve(EncodeKey(key), length);
+    public Span<byte> InsertReserve(scoped ReadOnlySpan<char> key, int length) => this.InsertReserve(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length);
 
     /// <inheritdoc cref="InsertReserve(ReadOnlySpan{byte}, int)"/>
     public Span<byte> InsertReserve(uint key, int length) => this.InsertReserve(IntegerKey.AsBytes(in key), length);
@@ -1168,7 +1168,7 @@ public sealed class Cursor : IDisposable
 
     /// <inheritdoc cref="TryInsertReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
     public bool TryInsertReserve(scoped ReadOnlySpan<char> key, int length, out Span<byte> value)
-        => this.TryInsertReserve(EncodeKey(key), length, out value);
+        => this.TryInsertReserve(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length, out value);
 
     /// <inheritdoc cref="TryInsertReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
     public bool TryInsertReserve(uint key, int length, out Span<byte> value)
@@ -1190,7 +1190,7 @@ public sealed class Cursor : IDisposable
     }
 
     /// <inheritdoc cref="UpsertReserve(ReadOnlySpan{byte}, int)"/>
-    public Span<byte> UpsertReserve(scoped ReadOnlySpan<char> key, int length) => this.UpsertReserve(EncodeKey(key), length);
+    public Span<byte> UpsertReserve(scoped ReadOnlySpan<char> key, int length) => this.UpsertReserve(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length);
 
     /// <inheritdoc cref="UpsertReserve(ReadOnlySpan{byte}, int)"/>
     public Span<byte> UpsertReserve(uint key, int length) => this.UpsertReserve(IntegerKey.AsBytes(in key), length);
@@ -1214,7 +1214,7 @@ public sealed class Cursor : IDisposable
     }
 
     /// <inheritdoc cref="UpdateReserve(ReadOnlySpan{byte}, int)"/>
-    public Span<byte> UpdateReserve(scoped ReadOnlySpan<char> key, int length) => this.UpdateReserve(EncodeKey(key), length);
+    public Span<byte> UpdateReserve(scoped ReadOnlySpan<char> key, int length) => this.UpdateReserve(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length);
 
     /// <inheritdoc cref="UpdateReserve(ReadOnlySpan{byte}, int)"/>
     public Span<byte> UpdateReserve(uint key, int length) => this.UpdateReserve(IntegerKey.AsBytes(in key), length);
@@ -1237,7 +1237,7 @@ public sealed class Cursor : IDisposable
 
     /// <inheritdoc cref="TryUpdateReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
     public bool TryUpdateReserve(scoped ReadOnlySpan<char> key, int length, out Span<byte> value)
-        => this.TryUpdateReserve(EncodeKey(key), length, out value);
+        => this.TryUpdateReserve(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length, out value);
 
     /// <inheritdoc cref="TryUpdateReserve(ReadOnlySpan{byte}, int, out Span{byte})"/>
     public bool TryUpdateReserve(uint key, int length, out Span<byte> value)
@@ -1307,7 +1307,7 @@ public sealed class Cursor : IDisposable
     public nuint PutMultipleSamelength<T>(scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<T> values, PutMode mode,
         bool allowPartial = false)
         where T : unmanaged
-        => this.PutMultipleSamelength(EncodeKey(key), values, mode, allowPartial);
+        => this.PutMultipleSamelength(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), values, mode, allowPartial);
 
     /// <inheritdoc cref="Txn.PutMultipleSamelength{T}(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{T}, PutMode, bool)"/>
     public nuint PutMultipleSamelength<T>(uint key, scoped ReadOnlySpan<T> values, PutMode mode, bool allowPartial = false)
@@ -1359,7 +1359,7 @@ public sealed class Cursor : IDisposable
         => this.MoveCore(MDBX_cursor_op.MDBX_SET, key, default, out _, out _, out _) && this.Erase(wholeMultivalue);
 
     public bool Erase(ReadOnlySpan<char> key, bool wholeMultivalue = true)
-        => this.Erase(EncodeKey(key), wholeMultivalue);
+        => this.Erase(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), wholeMultivalue);
 
     /// <summary>Moves to the key/value pair and deletes it.</summary>
     /// <returns>false if the pair is not found.</returns>
@@ -1367,7 +1367,7 @@ public sealed class Cursor : IDisposable
         => this.FindMultivalue(key, value, out _, out _) && this.Erase();
 
     public bool Erase(ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
-        => this.Erase(EncodeKey(key), value);
+        => this.Erase(EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value);
 
     public nuint Count()
     {
@@ -1404,12 +1404,10 @@ public sealed class Cursor : IDisposable
         }
     }
 
-    private static byte[] EncodeKey(scoped ReadOnlySpan<char> key)
-    {
-        var bytes = new byte[Encoding.UTF8.GetByteCount(key)];
-        Encoding.UTF8.GetBytes(key, bytes);
-        return bytes;
-    }
+    // Into the stack buffer the caller passes, or a new array for a key longer than it. Not for the moves, which can
+    // return the search key itself when libmdbx leaves it unchanged: they encode it with Utf8Keys.ToArray.
+    private static ReadOnlySpan<byte> EncodeKey(scoped ReadOnlySpan<char> key, Span<byte> buffer)
+        => Utf8Keys.Encode(key, buffer);
 
     private bool Get(ref MDBX_val key, ref MDBX_val value, MDBX_cursor_op op, out bool exact)
     {

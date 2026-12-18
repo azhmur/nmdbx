@@ -1,12 +1,11 @@
-﻿using System;
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace nmdbx;
 
 [StructLayout(LayoutKind.Sequential)]
-public unsafe struct MDBX_envinfo
+public struct MDBX_envinfo
 {
     public mi_geo_struct mi_geo;
 
@@ -17,8 +16,8 @@ public unsafe struct MDBX_envinfo
     public ulong mi_recent_txnid;             /*< ID of the last committed transaction */
     public ulong mi_latter_reader_txnid;      /*< ID of the last reader transaction */
     public ulong mi_self_latter_reader_txnid; /*< ID of the last reader transaction of this/current process */
-    public fixed ulong mi_meta_txnid[3];
-    public fixed ulong mi_meta_sign[3];
+    public Size3Array<ulong> mi_meta_txnid;   /*< IDs of the transactions of the 3 meta pages */
+    public Size3Array<ulong> mi_meta_sign;    /*< Signatures of the 3 meta pages */
 
     public uint mi_maxreaders;   /*< Total reader slots in the environment */
     public uint mi_numreaders;   /*< Max reader slots used in the environment */
@@ -73,40 +72,20 @@ public unsafe struct MDBX_envinfo
         sb.AppendLine($"  mi_mapsize={mi_mapsize}, mi_dxb_fsize={mi_dxb_fsize}, mi_dxb_fallocated={mi_dxb_fallocated}, mi_last_pgno={mi_last_pgno}");
         sb.AppendLine($"  mi_recent_txnid={mi_recent_txnid}, mi_latter_reader_txnid={mi_latter_reader_txnid}, mi_self_latter_reader_txnid={mi_self_latter_reader_txnid}");
 
-        sb.Append("  mi_meta_txnid=[");
-        fixed (ulong* p = mi_meta_txnid)
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                if (i != 0) sb.Append(", ");
-                sb.Append(p[i]);
-            }
-        }
-        sb.AppendLine("]");
-
+        sb.Append("  mi_meta_txnid=[").AppendJoin(", ", mi_meta_txnid.ToArray()).AppendLine("]");
         sb.Append("  mi_meta_sign=[");
-        fixed (ulong* p = mi_meta_sign)
+        for (var i = 0; i < Size3Array<ulong>.Length; i++)
         {
-            for (int i = 0; i < 3; i++)
-            {
-                if (i != 0) sb.Append(", ");
-                sb.Append("0x");
-                sb.Append(p[i].ToString("X"));
-            }
+            sb.Append(i == 0 ? "0x" : ", 0x").Append(mi_meta_sign[i].ToString("X"));
         }
+
         sb.AppendLine("]");
 
         sb.AppendLine($"  mi_maxreaders={mi_maxreaders}, mi_numreaders={mi_numreaders}");
         sb.AppendLine($"  mi_dxb_pagesize={mi_dxb_pagesize}, mi_sys_pagesize={mi_sys_pagesize}, mi_sys_upcblk={mi_sys_upcblk}, mi_sys_ioblk={mi_sys_ioblk}");
 
         sb.AppendLine($"  mi_bootid.current={mi_bootid.current}");
-        sb.Append("  mi_bootid.meta=[");
-        for (int i = 0; i < Size3Array<uint128>.Length; i++)
-        {
-            if (i != 0) sb.Append(", ");
-            sb.Append(mi_bootid.meta[i]);
-        }
-        sb.AppendLine("]");
+        sb.Append("  mi_bootid.meta=[").AppendJoin(", ", mi_bootid.meta.ToArray()).AppendLine("]");
 
         sb.AppendLine($"  mi_unsync_volume={mi_unsync_volume}, mi_autosync_threshold={mi_autosync_threshold}");
         sb.AppendLine($"  mi_since_sync_seconds16dot16={mi_since_sync_seconds16dot16} ({Fixed16Dot16ToSeconds(mi_since_sync_seconds16dot16):F6}s)");
@@ -146,30 +125,20 @@ public unsafe struct MDBX_envinfo
         public Size3Array<uint128> meta;
     }
 
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    public struct Size3Array<TheElementType>
-        where TheElementType : struct
+    /// <summary>
+    /// The 3 elements of a native array, e.g. one per meta page. An inline array: index it, enumerate it with
+    /// <c>foreach</c>, or use it as a <see cref="Span{T}"/>.
+    /// </summary>
+    [InlineArray(Length)]
+    public struct Size3Array<T>
+        where T : struct
     {
-        [StructLayout(LayoutKind.Sequential, Pack = 1)]
-        private struct TheStorageStruct
-        {
-            private TheElementType __n0, __n1, __n2;
-        }
-
-        private TheStorageStruct _storage;
-
-        [UnscopedRef]
-        private Span<TheElementType> Span => MemoryMarshal.Cast<TheStorageStruct, TheElementType>(new Span<TheStorageStruct>(ref _storage));
-
         public const int Length = 3;
 
-        public int Count => Length;
+        private T element0;
 
-        [UnscopedRef]
-        public ref TheElementType this[Index idx] => ref Span[idx];
-
-        [UnscopedRef]
-        public Span<TheElementType>.Enumerator GetEnumerator() => Span.GetEnumerator();
+        /// <summary>Copies the elements to a new array.</summary>
+        public readonly T[] ToArray() => ((ReadOnlySpan<T>)this).ToArray();
     }
 
     [StructLayout(LayoutKind.Sequential)]

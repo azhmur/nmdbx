@@ -1,4 +1,5 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace nmdbx;
@@ -10,8 +11,12 @@ namespace nmdbx;
 /// </remarks>
 public sealed class Env : IDisposable
 {
+    // The slow-reader callbacks of the environments, by their native pointers, which the native callback receives.
+    // Weak, so a forgotten environment isn't kept alive through its callback: the environment holds it strongly.
+    private static readonly ConcurrentDictionary<nint, WeakReference<HandleSlowReaders>> slowReaderCallbacks = new();
+
     private readonly EnvSafeHandle safeHandle;
-    private Delegate? handleSlowReaders;
+    private HandleSlowReaders? handleSlowReaders;
 
     /// <summary>Creates an environment which is not opened yet, see <see cref="Open"/>.</summary>
     public Env()
@@ -139,7 +144,11 @@ public sealed class Env : IDisposable
     /// <remarks>
     /// Dispose all cursors and finish all transactions first. Use <see cref="Close"/> to receive native close errors.
     /// </remarks>
-    public void Dispose() => this.safeHandle.Dispose();
+    public void Dispose()
+    {
+        ForgetSlowReaders(this.safeHandle);
+        this.safeHandle.Dispose();
+    }
 
     /// <summary>Closes the environment and reports native close errors.</summary>
     /// <param name="dontSync">Whether to skip flushing the data to disk.</param>
@@ -164,6 +173,7 @@ public sealed class Env : IDisposable
         // Except for MDBX_BUSY, the environment is released even if an error is returned.
         if (errorCode != MDBX_error.MDBX_BUSY)
         {
+            ForgetSlowReaders(this.safeHandle);
             this.safeHandle.SetHandleAsInvalid();
         }
 
@@ -380,35 +390,60 @@ public sealed class Env : IDisposable
     /// </remarks>
     public void SetHandleSlowReaders(HandleSlowReaders? callback)
     {
-        Delegate? native = null;
-
-        if (callback is not null)
+        var env = this.safeHandle.DangerousGetHandle();
+        if (callback is null)
         {
-            int Invoke(ulong pid, ulong tid, ulong laggard, uint gap, nuint space, int retry)
-            {
-                try
-                {
-                    return callback(pid, tid, laggard, gap, space, retry);
-                }
-                catch (Exception)
-                {
-                    return -2;
-                }
-            }
-
-            native = OperatingSystem.IsWindows()
-                ? new Native.MDBX_hsr_func_windows((_, _, pid, tid, laggard, gap, space, retry)
-                    => Invoke(pid, tid, laggard, gap, space, retry))
-                : new Native.MDBX_hsr_func_posix((_, _, pid, tid, laggard, gap, space, retry)
-                    => Invoke((ulong)pid, tid, laggard, gap, space, retry));
+            Exceptions.ThrowOnError(Native.mdbx_env_set_hsr(this.Handle, 0));
+            slowReaderCallbacks.TryRemove(env, out _);
+            this.handleSlowReaders = null;
+            return;
         }
 
-        var pointer = native is null ? 0 : Marshal.GetFunctionPointerForDelegate(native);
+        // Before the native callback is set, which looks the managed one up.
+        this.handleSlowReaders = callback;
+        slowReaderCallbacks[env] = new WeakReference<HandleSlowReaders>(callback);
+        Exceptions.ThrowOnError(Native.mdbx_env_set_hsr(this.Handle, SlowReadersPointer()));
+    }
 
-        Exceptions.ThrowOnError(Native.mdbx_env_set_hsr(this.Handle, pointer));
+    /// <summary>Removes the slow-reader callback of a closing environment, whose pointer a new one can get.</summary>
+    internal static void ForgetSlowReaders(SafeHandle env)
+    {
+        if (!env.IsInvalid && !env.IsClosed)
+        {
+            ForgetSlowReaders(env.DangerousGetHandle());
+        }
+    }
 
-        // Keeps the delegate alive while the library holds the pointer to it.
-        this.handleSlowReaders = native;
+    /// <inheritdoc cref="ForgetSlowReaders(SafeHandle)"/>
+    internal static void ForgetSlowReaders(nint env) => slowReaderCallbacks.TryRemove(env, out _);
+
+    // The native callback of the platform: pid_t and the thread ID differ in size between Windows and POSIX.
+    private static unsafe nint SlowReadersPointer() => OperatingSystem.IsWindows()
+        ? (nint)(delegate* unmanaged<nint, nint, uint, uint, ulong, uint, nuint, int, int>)&SlowReadersWindows
+        : (nint)(delegate* unmanaged<nint, nint, int, nuint, ulong, uint, nuint, int, int>)&SlowReadersPosix;
+
+    [UnmanagedCallersOnly]
+    private static int SlowReadersWindows(nint env, nint txn, uint pid, uint tid, ulong laggard, uint gap, nuint space, int retry)
+        => InvokeSlowReaders(env, pid, tid, laggard, gap, space, retry);
+
+    [UnmanagedCallersOnly]
+    private static int SlowReadersPosix(nint env, nint txn, int pid, nuint tid, ulong laggard, uint gap, nuint space, int retry)
+        => InvokeSlowReaders(env, (ulong)pid, tid, laggard, gap, space, retry);
+
+    private static int InvokeSlowReaders(nint env, ulong pid, ulong tid, ulong laggard, uint gap, nuint space, int retry)
+    {
+        // An exception can't pass through the native code: it's the callback's failure. Without a callback, which
+        // was just removed, the writer gives up.
+        try
+        {
+            return slowReaderCallbacks.TryGetValue(env, out var reference) && reference.TryGetTarget(out var callback)
+                ? callback(pid, tid, laggard, gap, space, retry)
+                : -1;
+        }
+        catch (Exception)
+        {
+            return -2;
+        }
     }
 
     /// <summary>Starts a read-only transaction.</summary>

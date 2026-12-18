@@ -394,11 +394,11 @@ public sealed class Txn : IDisposable
     }
 
     /// <inheritdoc cref="Extract(MapHandle, ReadOnlySpan{byte})"/>
-    public byte[] Extract(MapHandle map, scoped ReadOnlySpan<char> key) => this.Extract(map, EncodeKey(key));
+    public byte[] Extract(MapHandle map, scoped ReadOnlySpan<char> key) => this.Extract(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]));
 
     /// <inheritdoc cref="TryExtract(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
     public bool TryExtract(MapHandle map, scoped ReadOnlySpan<char> key, [NotNullWhen(true)] out byte[]? value)
-        => this.TryExtract(map, EncodeKey(key), out value);
+        => this.TryExtract(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), out value);
 
     /// <inheritdoc cref="Extract(MapHandle, ReadOnlySpan{byte})"/>
     public byte[] Extract(MapHandle map, uint key) => this.Extract(map, IntegerKey.AsBytes(in key));
@@ -476,11 +476,11 @@ public sealed class Txn : IDisposable
     }
 
     /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte})"/>
-    public ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<char> key) => this.Get(map, EncodeKey(key));
+    public ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<char> key) => this.Get(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]));
 
     /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte})"/>
     public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, out ReadOnlySpan<byte> value)
-        => this.TryGet(map, EncodeKey(key), out value);
+        => this.TryGet(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), out value);
 
     /// <summary>
     /// Returns the first value of the key and the number of its values, without copying the value.
@@ -513,11 +513,11 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="Get(MapHandle, ReadOnlySpan{byte}, out nuint)"/>
     public ReadOnlySpan<byte> Get(MapHandle map, scoped ReadOnlySpan<char> key, out nuint valuesCount)
-        => this.Get(map, EncodeKey(key), out valuesCount);
+        => this.Get(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), out valuesCount);
 
     /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, out ReadOnlySpan{byte}, out nuint)"/>
     public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, out ReadOnlySpan<byte> value, out nuint valuesCount)
-        => this.TryGet(map, EncodeKey(key), out value, out valuesCount);
+        => this.TryGet(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), out value, out valuesCount);
 
     private unsafe MDBX_error GetEx(MapHandle map, scoped ReadOnlySpan<byte> key, out ReadOnlySpan<byte> value,
         out nuint valuesCount)
@@ -541,7 +541,7 @@ public sealed class Txn : IDisposable
     public byte[] GetCopy(MapHandle map, scoped ReadOnlySpan<byte> key) => this.Get(map, key).ToArray();
 
     /// <inheritdoc cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>
-    public byte[] GetCopy(MapHandle map, scoped ReadOnlySpan<char> key) => this.GetCopy(map, EncodeKey(key));
+    public byte[] GetCopy(MapHandle map, scoped ReadOnlySpan<char> key) => this.GetCopy(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]));
 
     /// <inheritdoc cref="GetCopy(MapHandle, ReadOnlySpan{byte})"/>
     public byte[] GetCopy(MapHandle map, uint key) => this.GetCopy(map, IntegerKey.AsBytes(in key));
@@ -566,7 +566,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="TryGetCopy(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
     public bool TryGetCopy(MapHandle map, scoped ReadOnlySpan<char> key, [NotNullWhen(true)] out byte[]? value)
-        => this.TryGetCopy(map, EncodeKey(key), out value);
+        => this.TryGetCopy(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), out value);
 
     /// <inheritdoc cref="TryGetCopy(MapHandle, ReadOnlySpan{byte}, out byte[])"/>
     public bool TryGetCopy(MapHandle map, uint key, [NotNullWhen(true)] out byte[]? value)
@@ -601,7 +601,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, Span{byte}, out int)"/>
     public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, Span<byte> destination, out int written)
-        => this.TryGet(map, EncodeKey(key), destination, out written);
+        => this.TryGet(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), destination, out written);
 
     /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, Span{byte}, out int)"/>
     public bool TryGet(MapHandle map, uint key, Span<byte> destination, out int written)
@@ -626,7 +626,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, IBufferWriter{byte})"/>
     public bool TryGet(MapHandle map, scoped ReadOnlySpan<char> key, IBufferWriter<byte> destination)
-        => this.TryGet(map, EncodeKey(key), destination);
+        => this.TryGet(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), destination);
 
     /// <inheritdoc cref="TryGet(MapHandle, ReadOnlySpan{byte}, IBufferWriter{byte})"/>
     public bool TryGet(MapHandle map, uint key, IBufferWriter<byte> destination)
@@ -688,12 +688,12 @@ public sealed class Txn : IDisposable
     /// <inheritdoc cref="GetCached(MapHandle, ReadOnlySpan{byte}, ref MDBX_cache_entry, bool)"/>
     public ReadOnlySpan<byte> GetCached(MapHandle map, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
         bool singleThreaded = false)
-        => this.GetCached(map, EncodeKey(key), ref entry, singleThreaded);
+        => this.GetCached(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), ref entry, singleThreaded);
 
     /// <inheritdoc cref="TryGetCached(MapHandle, ReadOnlySpan{byte}, ref MDBX_cache_entry, out ReadOnlySpan{byte}, out MDBX_cache_status, bool)"/>
     public bool TryGetCached(MapHandle map, scoped ReadOnlySpan<char> key, ref MDBX_cache_entry entry,
         out ReadOnlySpan<byte> value, out MDBX_cache_status status, bool singleThreaded = false)
-        => this.TryGetCached(map, EncodeKey(key), ref entry, out value, out status, singleThreaded);
+        => this.TryGetCached(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), ref entry, out value, out status, singleThreaded);
 
     private unsafe MDBX_cache_result GetCachedCore(MapHandle map, scoped ReadOnlySpan<byte> key,
         ref MDBX_cache_entry entry, bool singleThreaded, out MDBX_val data)
@@ -728,7 +728,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="Put(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Put(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value, MDBX_put_flags flags = default)
-        => this.Put(map, EncodeKey(key), value, flags);
+        => this.Put(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value, flags);
 
     /// <summary>
     /// Inserts a new key with the value, without overwriting. Same as <c>Put</c> with
@@ -739,13 +739,13 @@ public sealed class Txn : IDisposable
         => this.Put(map, key, value, MDBX_put_flags.MDBX_NOOVERWRITE);
 
     public void Insert(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
-        => this.Insert(map, EncodeKey(key), value);
+        => this.Insert(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value);
 
     /// <summary>Inserts the value of the key or overwrites the existing one.</summary>
     public void Upsert(MapHandle map, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value) => this.Put(map, key, value);
 
     public void Upsert(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
-        => this.Put(map, EncodeKey(key), value);
+        => this.Put(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value);
 
     /// <summary>Overwrites the value of an existing key.</summary>
     /// <exception cref="NotFoundException">The key is not found.</exception>
@@ -753,7 +753,7 @@ public sealed class Txn : IDisposable
         => this.Put(map, key, value, MDBX_put_flags.MDBX_CURRENT);
 
     public void Update(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value)
-        => this.Update(map, EncodeKey(key), value);
+        => this.Update(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value);
 
     /// <summary>
     /// Appends a key which is not less than all the keys of the map, which is faster than inserting.
@@ -772,7 +772,7 @@ public sealed class Txn : IDisposable
     /// <inheritdoc cref="Append(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, bool)"/>
     public void Append(MapHandle map, scoped ReadOnlySpan<char> key, ReadOnlySpan<byte> value,
         bool multivalueOrderPreserved = true)
-        => this.Append(map, EncodeKey(key), value, multivalueOrderPreserved);
+        => this.Append(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value, multivalueOrderPreserved);
 
     /// <summary>Same as <c>Insert</c>, but doesn't fail if the key already exists.</summary>
     /// <returns>false if the key already exists.</returns>
@@ -797,7 +797,7 @@ public sealed class Txn : IDisposable
     }
 
     public bool TryInsert(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
-        => this.TryInsert(map, EncodeKey(key), value);
+        => this.TryInsert(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value);
 
     /// <summary>Deletes the key and all of its values.</summary>
     /// <returns>false if the key is not found.</returns>
@@ -825,10 +825,10 @@ public sealed class Txn : IDisposable
         }
     }
 
-    public bool Erase(MapHandle map, scoped ReadOnlySpan<char> key) => this.Erase(map, EncodeKey(key));
+    public bool Erase(MapHandle map, scoped ReadOnlySpan<char> key) => this.Erase(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]));
 
     public bool Erase(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value)
-        => this.Erase(map, EncodeKey(key), value);
+        => this.Erase(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value);
 
     /// <summary>
     /// Parks a read-only transaction, so it doesn't prevent writers from reusing the space while it is idle.
@@ -896,7 +896,7 @@ public sealed class Txn : IDisposable
     /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, MDBX_put_flags)"/>
     public void Replace(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> value,
         MDBX_put_flags flags = default)
-        => this.Replace(map, EncodeKey(key), value, flags);
+        => this.Replace(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), value, flags);
 
     // Reserving writes, which return the space for the value in the database to fill in, avoiding a copy.
     // Same as the *_reserve() methods of the C++ API, using MDBX_RESERVE.
@@ -920,7 +920,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="InsertReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
     public Span<byte> InsertReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length)
-        => this.InsertReserve(map, EncodeKey(key), length);
+        => this.InsertReserve(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length);
 
     /// <summary>
     /// Same as <c>InsertReserve</c>, but doesn't fail if the key already exists.
@@ -934,7 +934,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="TryInsertReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
     public bool TryInsertReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length, out Span<byte> value)
-        => this.TryInsertReserve(map, EncodeKey(key), length, out value);
+        => this.TryInsertReserve(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length, out value);
 
     /// <summary>
     /// Inserts the key or overwrites its value with a value of the given length, and returns the space of the value
@@ -949,7 +949,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="UpsertReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
     public Span<byte> UpsertReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length)
-        => this.UpsertReserve(map, EncodeKey(key), length);
+        => this.UpsertReserve(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length);
 
     /// <summary>
     /// Overwrites the value of an existing key with a value of the given length, and returns the space of the value
@@ -965,7 +965,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="UpdateReserve(MapHandle, ReadOnlySpan{byte}, int)"/>
     public Span<byte> UpdateReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length)
-        => this.UpdateReserve(map, EncodeKey(key), length);
+        => this.UpdateReserve(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length);
 
     /// <summary>
     /// Same as <c>UpdateReserve</c>, but doesn't fail if the key is not found.
@@ -979,7 +979,7 @@ public sealed class Txn : IDisposable
 
     /// <inheritdoc cref="TryUpdateReserve(MapHandle, ReadOnlySpan{byte}, int, out Span{byte})"/>
     public bool TryUpdateReserve(MapHandle map, scoped ReadOnlySpan<char> key, int length, out Span<byte> value)
-        => this.TryUpdateReserve(map, EncodeKey(key), length, out value);
+        => this.TryUpdateReserve(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), length, out value);
 
     private unsafe MDBX_error PutReserve(MapHandle map, scoped ReadOnlySpan<byte> key, int length, MDBX_put_flags flags,
         out Span<byte> value)
@@ -1036,7 +1036,7 @@ public sealed class Txn : IDisposable
     /// <inheritdoc cref="Replace(MapHandle, ReadOnlySpan{byte}, ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>
     public void Replace(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<byte> oldValue,
         scoped ReadOnlySpan<byte> newValue)
-        => this.Replace(map, EncodeKey(key), oldValue, newValue);
+        => this.Replace(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), oldValue, newValue);
 
     /// <summary>
     /// Writes many values of the same length for the key in one call, in maps with
@@ -1100,7 +1100,7 @@ public sealed class Txn : IDisposable
     public nuint PutMultipleSamelength<T>(MapHandle map, scoped ReadOnlySpan<char> key, scoped ReadOnlySpan<T> values,
         PutMode mode, bool allowPartial = false)
         where T : unmanaged
-        => this.PutMultipleSamelength(map, EncodeKey(key), values, mode, allowPartial);
+        => this.PutMultipleSamelength(map, EncodeKey(key, stackalloc byte[Utf8Keys.StackSize]), values, mode, allowPartial);
 
     /// <summary>Returns the number of the values for <c>MDBX_MULTIPLE</c>, checking the arguments.</summary>
     internal static nuint MultipleCount(int valueLength, scoped ReadOnlySpan<byte> values)
@@ -1511,12 +1511,9 @@ public sealed class Txn : IDisposable
         return true;
     }
 
-    private static byte[] EncodeKey(scoped ReadOnlySpan<char> key)
-    {
-        var bytes = new byte[Encoding.UTF8.GetByteCount(key)];
-        Encoding.UTF8.GetBytes(key, bytes);
-        return bytes;
-    }
+    // Into the stack buffer the caller passes, or a new array for a key longer than it.
+    private static ReadOnlySpan<byte> EncodeKey(scoped ReadOnlySpan<char> key, Span<byte> buffer)
+        => Utf8Keys.Encode(key, buffer);
 
     /// <summary>Returns information about the transaction.</summary>
     /// <param name="scanReadersTable">

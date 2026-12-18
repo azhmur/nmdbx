@@ -2,11 +2,9 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <!-- The latest C# for net8.0 too, for the extension properties the generator makes for indexes -->
-    <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
   <ItemGroup>

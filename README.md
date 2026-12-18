@@ -2,18 +2,13 @@
 
 .NET bindings for [libmdbx](https://libmdbx.dqdkfa.ru), a fast, compact, embedded transactional key-value database.
 
-Targets .NET 10 and .NET 8, and ships native libmdbx builds for `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64` and `osx-arm64`.
+Targets .NET 10, and ships native libmdbx builds for `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64` and `osx-arm64`.
 
 ```
 dotnet add package nmdbx
 ```
 
 Package versions follow libmdbx: `0.15.0.N` is the N-th release of the bindings over libmdbx 0.15.0.
-
-On C# 12, the default language version of .NET 8 projects, `txn.OpenMap(null)`, `CreateMap(null)` and
-`OpenMapAccede(null)` don't compile, since `null` matches both the string and the binary-name overloads. Open the main
-map with `txn.OpenMap()`, or cast the name: `txn.OpenMapAccede((string?)null)`. C# 13 and later pick the string
-overload.
 
 ## API and examples
 
@@ -375,9 +370,8 @@ foreach (var person in people.ByAge.Range(18, 30)) { }     // in age order, both
 
 The generator gives the table of an entity one member per index, named `By` and the member name, such as `ByEmail`.
 They're C# 14 extension properties, generated in a class next to the entity, so they're in scope wherever the entity
-is. They use no expression trees or reflection, and encode lookup values with generated code. Below C# 14, which is the
-default for .NET 8 projects, they're extension methods instead: `people.ByEmail()`. Set
-`<LangVersion>latest</LangVersion>` to get the properties on .NET 8 too.
+is. They use no expression trees or reflection, and encode lookup values with generated code. A project that sets
+`<LangVersion>` below 14 gets extension methods instead: `people.ByEmail()`.
 
 - **Accessibility:** a member is `public` for a public indexed member of a public entity, and `internal` otherwise. An
   entity that isn't accessible outside its containing type, such as a private nested class, gets no table members.

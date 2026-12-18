@@ -1,12 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- The latest C# for net8.0 too, which builds the same sources; it does not affect consumers -->
-    <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
   <!-- LibmdbxVersion, NmdbxRevision and VersionPrefix -->
@@ -15,7 +13,7 @@
   <PropertyGroup>
     <PackageId>nmdbx</PackageId>
     <Authors>Anatoly Zhmur</Authors>
-    <Description>.NET bindings for libmdbx, a fast, compact, embedded transactional key-value database. Targets .NET 10 and .NET 8. Includes native libmdbx builds for linux-x64, linux-arm64, win-x64, win-arm64 and osx-arm64.</Description>
+    <Description>.NET bindings for libmdbx, a fast, compact, embedded transactional key-value database. Targets .NET 10. Includes native libmdbx builds for linux-x64, linux-arm64, win-x64, win-arm64 and osx-arm64.</Description>
     <PackageTags>mdbx;libmdbx;lmdb;key-value;database;embedded</PackageTags>
     <!-- The same license as libmdbx, whose binaries the package redistributes -->
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
