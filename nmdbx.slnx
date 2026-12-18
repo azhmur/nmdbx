@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="nmdbx.Benchmarks/nmdbx.Benchmarks.csproj" />
   <Project Path="nmdbx.Examples/nmdbx.Examples.csproj" />
   <Project Path="nmdbx.Tests/nmdbx.Tests.csproj" />
   <Project Path="nmdbx/nmdbx.csproj" />
