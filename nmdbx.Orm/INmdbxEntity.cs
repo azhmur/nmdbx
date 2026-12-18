@@ -1,13 +1,14 @@
 namespace nmdbx.Orm;
 
 /// <summary>
-/// The mapping of an entity type to its map. The source generator of nmdbx.Orm implements it for each partial type
-/// marked with <see cref="NmdbxEntityAttribute"/>, from that attribute and the <see cref="NmdbxPrimaryKeyAttribute"/>
-/// member, so it doesn't have to be implemented by hand.
+/// The mapping of an entity type to its map, which entities with a unique primary key
+/// (<see cref="INmdbxEntity{TEntity}"/>) and multi-map ones (<see cref="INmdbxMultiEntity{TEntity}"/>) share. The source
+/// generator of nmdbx.Orm implements it for each partial type marked with <see cref="NmdbxEntityAttribute"/>, from that
+/// attribute and the <see cref="NmdbxPrimaryKeyAttribute"/> member, so it doesn't have to be implemented by hand.
 /// </summary>
 /// <typeparam name="TEntity">The entity type itself.</typeparam>
-public interface INmdbxEntity<TEntity>
-    where TEntity : INmdbxEntity<TEntity>
+public interface INmdbxEntityMapping<TEntity>
+    where TEntity : INmdbxEntityMapping<TEntity>
 {
     /// <summary>The name of the map which stores the entities.</summary>
     static abstract string MapName { get; }
@@ -38,7 +39,16 @@ public interface INmdbxEntity<TEntity>
     /// <typeparam name="TKey">The type of the primary key, checked by the caller.</typeparam>
     static virtual void SetKeyValue<TKey>(ref TEntity entity, TKey key, ReadOnlySpan<byte> encodedKey)
         => TEntity.SetKey(ref entity, encodedKey);
+}
 
+/// <summary>
+/// An entity type with a unique primary key, accessed with <see cref="TxnEntityExtensions.Table{TEntity}"/>. The source
+/// generator of nmdbx.Orm implements it for each partial type marked with <see cref="NmdbxEntityAttribute"/>.
+/// </summary>
+/// <typeparam name="TEntity">The entity type itself.</typeparam>
+public interface INmdbxEntity<TEntity> : INmdbxEntityMapping<TEntity>
+    where TEntity : INmdbxEntity<TEntity>
+{
     /// <summary>
     /// Whether the primary key is assigned from the sequence of the map, see
     /// <see cref="NmdbxPrimaryKeyAttribute.AutoIncrement"/>. False by default.
@@ -61,3 +71,13 @@ public interface INmdbxEntity<TEntity>
     /// <summary>The indexes of the entity type, given by <see cref="NmdbxIndexAttribute"/>. None by default.</summary>
     static virtual IReadOnlyList<EntityIndexInfo<TEntity>> Indexes => Array.Empty<EntityIndexInfo<TEntity>>();
 }
+
+/// <summary>
+/// An entity type whose primary key isn't unique, accessed with <see cref="TxnEntityExtensions.MultiTable{TEntity}"/>:
+/// its map holds any number of entities for a key, as with <c>MDBX_DUPSORT</c>. The source generator of nmdbx.Orm
+/// implements it for each partial type marked with <see cref="NmdbxEntityAttribute"/> whose primary key has
+/// <see cref="NmdbxPrimaryKeyAttribute.Unique"/> set to false.
+/// </summary>
+/// <typeparam name="TEntity">The entity type itself.</typeparam>
+public interface INmdbxMultiEntity<TEntity> : INmdbxEntityMapping<TEntity>
+    where TEntity : INmdbxMultiEntity<TEntity>;

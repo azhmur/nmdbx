@@ -23,3 +23,5 @@ NMDBX015 | nmdbx.Orm | Error | Indexed members have the same name
 NMDBX016 | nmdbx.Orm | Error | Auto-incremented key must be an integer
 NMDBX017 | nmdbx.Orm | Error | Auto-incremented key is not writable
 NMDBX018 | nmdbx.Orm | Error | Auto-incremented entity must be a class
+NMDBX019 | nmdbx.Orm | Error | Multi-map entity can't have an auto-incremented key
+NMDBX020 | nmdbx.Orm | Error | Multi-map entity can't have indexes

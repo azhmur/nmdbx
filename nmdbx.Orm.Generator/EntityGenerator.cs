@@ -88,6 +88,12 @@ public sealed class EntityGenerator : IIncrementalGenerator
         var key = FindPrimaryKey(type, context.SemanticModel.Compilation, typeLocation, typeName, diagnostics);
         var indexes = key is null ? [] : FindIndexes(type, key.Value.Member, mapName ?? "",
             context.SemanticModel.Compilation, typeName, typeLocation, diagnostics);
+        // An entity of a multi-map is identified by its key and its bytes, which an index can't point to.
+        if (key is { Multi: true } && indexes.Count != 0)
+        {
+            diagnostics.Add(DiagnosticInfo.Create(Diagnostics.MultiIndexes, typeLocation, typeName));
+        }
+
         if (key is null || HasErrors(diagnostics))
         {
             return new EntityResult(null, new EquatableArray<DiagnosticInfo>(diagnostics.ToArray()));
@@ -114,14 +120,15 @@ public sealed class EntityGenerator : IIncrementalGenerator
             HidesIndexes(type, context.SemanticModel.Compilation),
             TableAccessibility(type),
             ExtensionsClass(type),
-            key.Value.AutoIncrement);
+            key.Value.AutoIncrement,
+            key.Value.Multi);
 
         // Warnings only.
         return new EntityResult(entity, new EquatableArray<DiagnosticInfo>(diagnostics.ToArray()));
     }
 
     /// <summary>Finds the single primary key, declared in the type or its base types, and checks it.</summary>
-    private static (ISymbol Member, ITypeSymbol Type, bool StoreInValue, bool AutoIncrement)? FindPrimaryKey(INamedTypeSymbol type,
+    private static (ISymbol Member, ITypeSymbol Type, bool StoreInValue, bool AutoIncrement, bool Multi)? FindPrimaryKey(INamedTypeSymbol type,
         Compilation compilation, Location typeLocation, string typeName, List<DiagnosticInfo> diagnostics)
     {
         var keys = MarkedMembers(type, PrimaryKeyAttribute);
@@ -145,9 +152,14 @@ public sealed class EntityGenerator : IIncrementalGenerator
             argument is { Key: "StoreInValue", Value.Value: true });
         var autoIncrement = keyAttribute.NamedArguments.Any(argument =>
             argument is { Key: "AutoIncrement", Value.Value: true });
+        var multi = keyAttribute.NamedArguments.Any(argument => argument is { Key: "Unique", Value.Value: false });
         var keyName = $"{keyMember.ContainingType.Name}.{keyMember.Name}";
         var location = keyMember.Locations.FirstOrDefault(location => location.IsInSource) ?? typeLocation;
         var hadErrors = HasErrors(diagnostics);
+        if (multi && autoIncrement)
+        {
+            diagnostics.Add(DiagnosticInfo.Create(Diagnostics.MultiAutoIncrement, location, typeName));
+        }
 
         var (keyType, readable, writable) = keyMember switch
         {
@@ -216,7 +228,7 @@ public sealed class EntityGenerator : IIncrementalGenerator
             }
         }
 
-        return !hadErrors && !HasErrors(diagnostics) ? (keyMember, keyType, storeInValue, autoIncrement) : null;
+        return !hadErrors && !HasErrors(diagnostics) ? (keyMember, keyType, storeInValue, autoIncrement, multi) : null;
     }
 
     /// <summary>
@@ -539,23 +551,27 @@ public sealed class EntityGenerator : IIncrementalGenerator
         }
 
         var contract = $"{EntityInterface}<{entity.FullName}>";
+
+        // The members both kinds of entities share, and the interface of the kind.
+        var mapping = $"global::nmdbx.Orm.INmdbxEntityMapping<{entity.FullName}>";
+        var kind = entity.Multi ? $"global::nmdbx.Orm.INmdbxMultiEntity<{entity.FullName}>" : contract;
         var keyMode = entity.OrdinalKeys ? "Ordinal" : "Usual";
 
-        Open($"partial {entity.Type.Keyword} {entity.Type.Name} : {contract}");
-        Line($"static string {contract}.MapName => {SymbolDisplay.FormatLiteral(entity.MapName, quote: true)};");
+        Open($"partial {entity.Type.Keyword} {entity.Type.Name} : {kind}");
+        Line($"static string {mapping}.MapName => {SymbolDisplay.FormatLiteral(entity.MapName, quote: true)};");
         Line("");
-        Line($"static global::nmdbx.KeyMode {contract}.KeyMode => global::nmdbx.KeyMode.{keyMode};");
+        Line($"static global::nmdbx.KeyMode {mapping}.KeyMode => global::nmdbx.KeyMode.{keyMode};");
         Line("");
-        Line($"static global::System.Type {contract}.KeyType => typeof({entity.KeyType});");
+        Line($"static global::System.Type {mapping}.KeyType => typeof({entity.KeyType});");
         Line("");
-        Line($"static global::System.ReadOnlySpan<byte> {contract}.EncodeKey({entity.FullName} entity, global::System.Span<byte> buffer)");
+        Line($"static global::System.ReadOnlySpan<byte> {mapping}.EncodeKey({entity.FullName} entity, global::System.Span<byte> buffer)");
         Line($"    => global::nmdbx.Orm.EntityKeys.Encode(entity.{entity.KeyMember}, buffer);");
 
         if (entity.KeyDecoder is not null)
         {
             // The key is not stored in the value, so the entity is read with it set from the map key.
             Line("");
-            Line($"static void {contract}.SetKey(ref {entity.FullName} entity, global::System.ReadOnlySpan<byte> key)");
+            Line($"static void {mapping}.SetKey(ref {entity.FullName} entity, global::System.ReadOnlySpan<byte> key)");
             Line($"    => entity.{entity.KeyMember} = global::nmdbx.Orm.EntityKeys.{entity.KeyDecoder}(key);");
 
             // An entity read by its string key gets the caller's string, which saves decoding it. Only for strings:
@@ -564,7 +580,7 @@ public sealed class EntityGenerator : IIncrementalGenerator
             if (entity.KeyDecoder == "DecodeString")
             {
                 Line("");
-                Line($"static void {contract}.SetKeyValue<TKey>(ref {entity.FullName} entity, TKey key, global::System.ReadOnlySpan<byte> encodedKey)");
+                Line($"static void {mapping}.SetKeyValue<TKey>(ref {entity.FullName} entity, TKey key, global::System.ReadOnlySpan<byte> encodedKey)");
                 Line($"    => entity.{entity.KeyMember} = ({entity.KeyType})(object)key!;");
             }
         }

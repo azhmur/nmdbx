@@ -60,4 +60,16 @@ public sealed class NmdbxPrimaryKeyAttribute : Attribute
     /// </para>
     /// </remarks>
     public bool AutoIncrement { get; set; }
+
+    /// <summary>
+    /// Whether two entities can't have the same key, which is the default. Set it to false for a multi-map: any
+    /// number of entities with the same key, accessed with <see cref="TxnEntityExtensions.MultiTable{TEntity}"/>.
+    /// </summary>
+    /// <remarks>
+    /// An entity of a multi-map is identified by its key and all of its serialized bytes, so it can't have indexes or
+    /// an <see cref="AutoIncrement"/> key, and it's changed by replacing it with
+    /// <see cref="EntityMultiTable{TEntity}.Replace"/>. The entities of a key are ordered by their serialized bytes,
+    /// and each is limited to the size of a key, about 2 KB with the default page size of 4 KB.
+    /// </remarks>
+    public bool Unique { get; set; } = true;
 }

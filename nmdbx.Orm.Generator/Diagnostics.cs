@@ -115,6 +115,19 @@ internal static class Diagnostics
             + "wouldn't get the assigned key",
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor MultiAutoIncrement = new(
+        "NMDBX019",
+        "Multi-map entity can't have an auto-incremented key",
+        "The entity type '{0}' has a primary key which isn't unique, so it can't be auto-incremented",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MultiIndexes = new(
+        "NMDBX020",
+        "Multi-map entity can't have indexes",
+        "The entity type '{0}' has a primary key which isn't unique, so it can't have indexes: an index points to a key, "
+            + "which doesn't identify one entity",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor EmptyMapName = new(
         "NMDBX008",
         "Map name must not be empty",

@@ -302,6 +302,47 @@ orders.Insert(order);    // order.Id is 1, then 2 for the next one
 - **Requirements:** the entity must be a class, because a struct's copy wouldn't get the key, and the key must be
   settable.
 
+### Entities with non-unique keys (multi-maps)
+
+With `[NmdbxPrimaryKey(Unique = false)]`, any number of entities can share a key, like a multi-map: the map is created
+with `DUPSORT`, and each entity is one value of its key. Use `txn.MultiTable<T>()` instead of `txn.Table<T>()`. The
+compiler only lets each method take its own kind of entity.
+
+```csharp
+[NmdbxEntity("visits")]
+[MessagePackObject]
+public partial class Visit
+{
+    [IgnoreMember, NmdbxPrimaryKey(Unique = false)]
+    public long UserId { get; set; }
+
+    [Key(0)]
+    public string Page { get; set; } = "";
+}
+
+var visits = txn.MultiTable<Visit>();
+visits.Insert(new Visit { UserId = 1, Page = "home" });
+visits.Insert(new Visit { UserId = 1, Page = "cart" });
+foreach (var visit in visits.Find(1L)) { }   // both
+visits.CountOf(1L);                          // 2
+```
+
+`EntityMultiTable<T>` has `Insert`, `TryInsert`, `Upsert`, `Replace`, `Get` and `TryGet` (the first entity of a key),
+`Find` (all entities of a key), `CountOf`, `Contains` (by key or by entity), `Erase` (all entities of a key, or one
+entity), `All`, `Count` and `Clear`. `Find` and `All` support `.Reusing()`.
+
+- **What identifies an entity:** its key together with all of its serialized bytes. Storing the same entity twice
+  under a key keeps one: `Insert` throws `KeyExistsException`, `TryInsert` returns `false`, and `Upsert` does nothing.
+- **Changing an entity:** pass the stored one and its replacement to `Replace(old, replacement)`. The replacement may
+  have another key. If the old entity isn't stored, `Replace` throws `NotFoundException`, and nothing changes if writing
+  the replacement fails.
+- **Order:** keys are ordered like in other tables. The entities of one key follow their serialized bytes, which isn't
+  the order of any member.
+- **Size limit:** each serialized entity is stored as a libmdbx multi-value, so it can't exceed the maximum key size,
+  about 2 KB with the default 4 KB pages.
+- **What multi-maps can't have:** secondary indexes and `AutoIncrement` keys. An index points to a key, and here a key
+  doesn't identify a single entity.
+
 ### Secondary indexes
 
 Mark a property or field with `[NmdbxIndex]` to look entities up by its value, or with `[NmdbxIndex(Unique = true)]` so
@@ -367,7 +408,8 @@ side.
 - **Removing an index:** this leaves its map behind. Drop the map with `txn.DropMap`, because if you add the index back
   later, it would find the old, outdated map.
 
-For each entity, the generator adds a `partial` declaration that implements `INmdbxEntity<TEntity>`. `txn.Table<T>()`
+For each entity, the generator adds a `partial` declaration that implements `INmdbxEntity<TEntity>`, or
+`INmdbxMultiEntity<TEntity>` for a non-unique key. `txn.Table<T>()`
 requires that interface, so passing a type that isn't an entity doesn't compile. The generator reports mapping
 mistakes as compile errors:
 
@@ -390,6 +432,8 @@ mistakes as compile errors:
 | NMDBX016 | An auto-incremented key isn't an `int`, `uint`, `long` or `ulong`.                      |
 | NMDBX017 | An auto-incremented key can't be set: `init`, getter-only, or `readonly`.               |
 | NMDBX018 | An entity with an auto-incremented key is a struct.                                      |
+| NMDBX019 | An entity with a non-unique key has an auto-incremented key.                             |
+| NMDBX020 | An entity with a non-unique key has indexes.                                             |
 
 Warning NMDBX010 means the key is stored as the map key, but MessagePack also serializes it: it's public or has
 `[Key]`, and isn't marked `[IgnoreMember]`.

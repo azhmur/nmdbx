@@ -765,6 +765,91 @@ public class GeneratorTests
     }
 
     [Test]
+    public async Task MultiEntity_ImplementsTheMultiInterface()
+    {
+        var result = Run("""
+            [NmdbxEntity("m")]
+            [MessagePackObject]
+            public partial class M { [IgnoreMember, NmdbxPrimaryKey(Unique = false)] public int Id { get; set; } }
+
+            [NmdbxEntity("u")]
+            [MessagePackObject]
+            public partial class U { [IgnoreMember, NmdbxPrimaryKey] public int Id { get; set; } }
+
+            public static class Usage
+            {
+                public static void Use(Txn txn)
+                {
+                    txn.MultiTable<M>().Find(1);
+                    txn.Table<U>().Get(1);
+                }
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        var m = result.GeneratedSources.Single(source => source.Contains("<global::M>"));
+        await Assert.That(m).Contains("partial class M : global::nmdbx.Orm.INmdbxMultiEntity<global::M>");
+        await Assert.That(m).Contains("static string global::nmdbx.Orm.INmdbxEntityMapping<global::M>.MapName => \"m\";");
+        await Assert.That(result.GeneratedSources.Single(source => source.Contains("<global::U>")))
+            .Contains("partial class U : global::nmdbx.Orm.INmdbxEntity<global::U>");
+    }
+
+    [Test]
+    public async Task MultiAndUniqueTables_DontMix()
+    {
+        var result = Run("""
+            [NmdbxEntity("m")]
+            [MessagePackObject]
+            public partial class M { [IgnoreMember, NmdbxPrimaryKey(Unique = false)] public int Id { get; set; } }
+
+            [NmdbxEntity("u")]
+            [MessagePackObject]
+            public partial class U { [IgnoreMember, NmdbxPrimaryKey] public int Id { get; set; } }
+
+            public static class Usage
+            {
+                public static void Use(Txn txn)
+                {
+                    txn.Table<M>();
+                    txn.MultiTable<U>();
+                }
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors.Select(error => error.Id)).IsEquivalentTo(["CS0311", "CS0311"]);
+    }
+
+    [Test]
+    public async Task MultiEntity_AutoIncrement_ReportsNmdbx019()
+    {
+        var result = Run("""
+            [NmdbxEntity("m")]
+            [MessagePackObject]
+            public partial class M { [IgnoreMember, NmdbxPrimaryKey(Unique = false, AutoIncrement = true)] public int Id { get; set; } }
+            """);
+
+        await Assert.That(result.Ids).IsEquivalentTo(["NMDBX019"]);
+    }
+
+    [Test]
+    public async Task MultiEntity_Indexes_ReportsNmdbx020()
+    {
+        var result = Run("""
+            [NmdbxEntity("m")]
+            [MessagePackObject]
+            public partial class M
+            {
+                [IgnoreMember, NmdbxPrimaryKey(Unique = false)] public int Id { get; set; }
+                [Key(0), NmdbxIndex] public string Name { get; set; } = "";
+            }
+            """);
+
+        await Assert.That(result.Ids).IsEquivalentTo(["NMDBX020"]);
+    }
+
+    [Test]
     public async Task GenericEntity_ReportsNmdbx007()
     {
         var result = Run("""

@@ -23,4 +23,18 @@ public static class TxnEntityExtensions
     public static EntityTable<TEntity> Table<TEntity>(this Txn txn, MessagePackSerializerOptions? options = null)
         where TEntity : INmdbxEntity<TEntity>
         => new(txn, options ?? MessagePackSerializerOptions.Default);
+
+    /// <summary>
+    /// Returns the table of the entities of type <typeparamref name="TEntity"/>, whose primary key isn't unique (see
+    /// <see cref="NmdbxPrimaryKeyAttribute.Unique"/>), in the transaction. A read-write transaction creates its map if
+    /// it doesn't exist yet.
+    /// </summary>
+    /// <inheritdoc cref="Table{TEntity}" path="/remarks"/>
+    /// <inheritdoc cref="Table{TEntity}" path="/param"/>
+    /// <exception cref="IncompatibleOperationException">
+    /// The map exists with another kind of keys or values, e.g. it was the map of entities with a unique key.
+    /// </exception>
+    public static EntityMultiTable<TEntity> MultiTable<TEntity>(this Txn txn, MessagePackSerializerOptions? options = null)
+        where TEntity : INmdbxMultiEntity<TEntity>
+        => new(txn, options ?? MessagePackSerializerOptions.Default);
 }
