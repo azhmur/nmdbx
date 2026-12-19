@@ -22,6 +22,7 @@ internal sealed record EntityResult(EntityModel? Entity, EquatableArray<Diagnost
 /// The <c>EntityKeys</c> method which decodes the key, when the key is set from the map key; null when it's stored
 /// in the value.
 /// </param>
+/// <param name="CustomKey">Whether the key type encodes itself, implementing <c>INmdbxKey&lt;TSelf&gt;</c>.</param>
 internal sealed record EntityModel(
     string? Namespace,
     EquatableArray<TypeDeclaration> ContainingTypes,
@@ -37,7 +38,8 @@ internal sealed record EntityModel(
     string? TableAccessibility,
     string ExtensionsClass,
     bool AutoIncrement,
-    bool Multi);
+    bool Multi,
+    bool CustomKey);
 
 /// <param name="Member">The name of the indexed member.</param>
 /// <param name="MemberAccess">The name of the member, escaped if it's a keyword.</param>

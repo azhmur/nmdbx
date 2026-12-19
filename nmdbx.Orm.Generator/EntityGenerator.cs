@@ -123,7 +123,8 @@ public sealed class EntityGenerator : IIncrementalGenerator
             TableAccessibility(type),
             ExtensionsClass(type),
             key.Value.AutoIncrement,
-            key.Value.Multi);
+            key.Value.Multi,
+            IsCustomKeyType(key.Value.Type));
 
         // Warnings only.
         return new EntityResult(entity, new EquatableArray<DiagnosticInfo>(diagnostics.ToArray()));
@@ -472,14 +473,27 @@ public sealed class EntityGenerator : IIncrementalGenerator
         SpecialType.System_Int64 => "DecodeInt64",
         SpecialType.System_UInt64 => "DecodeUInt64",
         SpecialType.System_String => "DecodeString",
-        _ => type is IArrayTypeSymbol ? "DecodeBytes" : "DecodeGuid",
+        _ => type is IArrayTypeSymbol ? "DecodeBytes"
+            : IsCustomKeyType(type) ? $"DecodeKey<{type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>"
+            : "DecodeGuid",
     };
 
     private static bool IsSupportedKeyType(ITypeSymbol type)
         => type.SpecialType is SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64
                 or SpecialType.System_UInt64 or SpecialType.System_String
             || type is INamedTypeSymbol { Name: "Guid", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-            || type is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte };
+            || type is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte }
+            || IsCustomKeyType(type);
+
+    /// <summary>Whether the type encodes itself into keys: implements <c>nmdbx.Orm.INmdbxKey&lt;TSelf&gt;</c>.</summary>
+    private static bool IsCustomKeyType(ITypeSymbol type)
+        => type.AllInterfaces.Any(contract => contract is
+            {
+                Name: "INmdbxKey",
+                TypeArguments.Length: 1,
+                ContainingNamespace: { Name: "Orm", ContainingNamespace: { Name: "nmdbx", ContainingNamespace.IsGlobalNamespace: true } },
+            }
+            && SymbolEqualityComparer.Default.Equals(contract.TypeArguments[0], type));
 
     private static bool HasAttribute(ISymbol symbol, string fullName) => GetAttribute(symbol, fullName) is not null;
 
@@ -579,6 +593,16 @@ public sealed class EntityGenerator : IIncrementalGenerator
         Line("");
         Line($"static global::System.ReadOnlySpan<byte> {mapping}.EncodeKey({entity.FullName} entity, global::System.Span<byte> buffer)");
         Line($"    => global::nmdbx.Orm.EntityKeys.Encode(entity.{entity.KeyMember}, buffer);");
+
+        if (entity.CustomKey)
+        {
+            // A key the caller passed, of the type the caller checked: encoded by its type, without boxing.
+            Line("");
+            Open($"static global::System.ReadOnlySpan<byte> {mapping}.EncodeKeyValue<TKey>(TKey key, global::System.Span<byte> buffer, out byte[]? rented)");
+            Line("rented = null;");
+            Line($"return global::nmdbx.Orm.EntityKeys.Encode(global::System.Runtime.CompilerServices.Unsafe.As<TKey, {entity.KeyType}>(ref key), buffer);");
+            Close();
+        }
 
         if (entity.KeyDecoder is not null)
         {

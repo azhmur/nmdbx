@@ -14,6 +14,7 @@ namespace nmdbx.Orm;
 /// <item><see cref="Guid"/>: byte-by-byte order of the big-endian encoding, which is the order of the
 /// hexadecimal text form.</item>
 /// <item><c>byte[]</c>: byte-by-byte order.</item>
+/// <item>A type which implements <see cref="INmdbxKey{TSelf}"/>: byte-by-byte order of the encoding it makes.</item>
 /// </list>
 /// </para>
 /// <para>

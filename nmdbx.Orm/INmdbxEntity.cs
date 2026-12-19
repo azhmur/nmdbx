@@ -24,6 +24,18 @@ public interface INmdbxEntityMapping<TEntity>
     static abstract ReadOnlySpan<byte> EncodeKey(TEntity entity, Span<byte> buffer);
 
     /// <summary>
+    /// Encodes a primary key the caller passed, into the buffer or, for a string too long for it, into an array rented
+    /// from <see cref="System.Buffers.ArrayPool{T}"/>. The default implementation encodes the types of
+    /// <see cref="EntityKeys"/>; the source generator overrides it for a key type which implements
+    /// <see cref="INmdbxKey{TSelf}"/>, which it calls without boxing a value type.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the primary key, checked by the caller.</typeparam>
+    /// <param name="buffer">A buffer of <see cref="EntityKeys.BufferSize"/> bytes.</param>
+    /// <param name="rented">The rented array, which the caller returns, or null.</param>
+    static virtual ReadOnlySpan<byte> EncodeKeyValue<TKey>(TKey key, Span<byte> buffer, out byte[]? rented)
+        => EntityKeys.EncodePooled(key, buffer, out rented);
+
+    /// <summary>
     /// Sets the primary key of a read entity from the map key, decoded with <see cref="EntityKeys"/>. The default
     /// implementation does nothing, for entities which store the key in the serialized entity too, see
     /// <see cref="NmdbxPrimaryKeyAttribute.StoreInValue"/>.

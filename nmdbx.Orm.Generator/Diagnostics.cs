@@ -27,7 +27,8 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor UnsupportedKeyType = new(
         "NMDBX004",
         "Primary key type is not supported",
-        "The primary key '{0}' has the type '{1}', which is not supported; use int, uint, long, ulong, Guid, string or byte[]",
+        "The primary key '{0}' has the type '{1}', which is not supported; use int, uint, long, ulong, Guid, string, byte[] "
+            + "or a type which implements INmdbxKey<TSelf>",
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     public static readonly DiagnosticDescriptor IgnoredPrimaryKey = new(
@@ -74,7 +75,8 @@ internal static class Diagnostics
         "NMDBX012",
         "Indexed member type is not supported",
         "The indexed member '{0}' has the type '{1}', which is not supported; use int, uint, long, ulong, Guid, "
-            + "string or byte[], a nullable int, uint, long, ulong or Guid, or a collection of one of them",
+            + "string, byte[] or a type which implements INmdbxKey<TSelf>, a nullable one of these value types, or a "
+            + "collection of one of them",
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     public static readonly DiagnosticDescriptor IndexOnPrimaryKey = new(

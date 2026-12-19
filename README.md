@@ -253,6 +253,30 @@ empty table. `All()` returns entities in key order:
 `Get`, `TryGet` and `All` set the primary key from the map key, so the key must be settable: a field that isn't
 `readonly`, or a property with a `set` accessor, which can be private. A key MessagePack wouldn't serialize anyway,
 such as a private field without `[Key]`, doesn't need `[IgnoreMember]`.
+| A type implementing `INmdbxKey<T>` | Byte by byte, as the type encodes itself.                  |
+
+A type of your own can be a key: implement `INmdbxKey<TSelf>`, which encodes the value into the bytes of the map key
+and decodes it back. Encode so the bytes order like the values, for example big-endian for numbers. A value type key
+isn't boxed. Where it's serialized in the value, as an index member or with `StoreInValue`, it also needs a
+MessagePack formatter, or `[MessagePackObject]`:
+
+```csharp
+public readonly record struct Sha256(ulong A, ulong B, ulong C, ulong D) : INmdbxKey<Sha256>
+{
+    public int EncodeKey(Span<byte> buffer)
+    {
+        BinaryPrimitives.WriteUInt64BigEndian(buffer, A);
+        BinaryPrimitives.WriteUInt64BigEndian(buffer[8..], B);
+        BinaryPrimitives.WriteUInt64BigEndian(buffer[16..], C);
+        BinaryPrimitives.WriteUInt64BigEndian(buffer[24..], D);
+        return 32;
+    }
+
+    public static Sha256 DecodeKey(ReadOnlySpan<byte> key) => new(
+        BinaryPrimitives.ReadUInt64BigEndian(key), BinaryPrimitives.ReadUInt64BigEndian(key[8..]),
+        BinaryPrimitives.ReadUInt64BigEndian(key[16..]), BinaryPrimitives.ReadUInt64BigEndian(key[24..]));
+}
+```
 
 Some keys can't be set after the entity is created: a positional record parameter, an `init` property, or a field of a
 `readonly` struct. Store those in the serialized value as well, with `StoreInValue = true`:
@@ -385,7 +409,7 @@ An index has `Get`, `TryGet`, `Contains`, `Find`, `Range`, `All` and `Count`. A 
 side.
 
 - **Value types:** an indexed value can be any primary key type, ordered the same way, or a nullable `int`, `uint`,
-  `long`, `ulong` or `Guid`. Null values, including null strings and arrays, aren't indexed, so several entities can
+  `long`, `ulong`, `Guid` or `INmdbxKey<T>` value type. Null values, including null strings and arrays, aren't indexed, so several entities can
   have a null value in a unique index.
 - **Collections:** a member that's a collection of such values, such as `List<string> Tags` or `long[] Scores`, is
   indexed by each distinct, non-null element. `articles.ByTags.Find("db")` returns every article tagged `db`, and

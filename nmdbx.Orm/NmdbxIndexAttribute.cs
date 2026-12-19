@@ -8,8 +8,8 @@ namespace nmdbx.Orm;
 /// <para>
 /// An index is a map of its own, from the values to the primary keys, which the table keeps in sync with the entities.
 /// Its values are of the types of primary keys, ordered the same way (see <see cref="NmdbxPrimaryKeyAttribute"/>), or
-/// nullable ones: <see cref="int"/>?, <see cref="uint"/>?, <see cref="long"/>?, <see cref="ulong"/>? and
-/// <see cref="Guid"/>?. A null value, including a null <see cref="string"/> or <c>byte[]</c>, is not indexed.
+/// nullable ones: <see cref="int"/>?, <see cref="uint"/>?, <see cref="long"/>?, <see cref="ulong"/>?,
+/// <see cref="Guid"/>? and a nullable value type which implements <see cref="INmdbxKey{TSelf}"/>. A null value, including a null <see cref="string"/> or <c>byte[]</c>, is not indexed.
 /// </para>
 /// <para>
 /// A collection of such values, e.g. <c>List&lt;string&gt;</c> or <c>long[]</c>, is indexed by each of its distinct

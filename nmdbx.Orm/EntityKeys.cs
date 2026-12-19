@@ -64,7 +64,7 @@ public static class EntityKeys
         }
 
         rented = null;
-        return Encode(key, buffer);
+        return EncodeAny(key, buffer);
     }
 
     /// <summary>Same as <see cref="EncodePooled{TKey}"/>, for an index value, which isn't indexed when null.</summary>
@@ -203,6 +203,49 @@ public static class EntityKeys
         return value is not null;
     }
 
+    /// <summary>Encodes a key of a type which encodes itself, see <see cref="INmdbxKey{TSelf}"/>.</summary>
+    /// <exception cref="ArgumentNullException">The key is null.</exception>
+    /// <exception cref="InvalidOperationException">The type wrote no bytes, or more than the buffer has.</exception>
+    public static ReadOnlySpan<byte> Encode<TKey>(TKey key, Span<byte> buffer)
+        where TKey : INmdbxKey<TKey>
+    {
+        // Only a reference type can be null; checked so, a value type isn't boxed by unoptimized code either.
+        if (!typeof(TKey).IsValueType && key is null)
+        {
+            throw new ArgumentNullException(nameof(key));
+        }
+
+        return Written(key.EncodeKey(buffer), buffer, typeof(TKey));
+    }
+
+    /// <summary>Encodes the value with <see cref="Encode{TKey}(TKey, Span{byte})"/>, unless it's null.</summary>
+    /// <returns>false if the value is null.</returns>
+    public static bool TryEncode<TKey>(TKey? value, Span<byte> buffer, out ReadOnlySpan<byte> key)
+        where TKey : INmdbxKey<TKey>
+    {
+        if (!typeof(TKey).IsValueType && value is null)
+        {
+            key = default;
+            return false;
+        }
+
+        key = Written(value!.EncodeKey(buffer), buffer, typeof(TKey));
+        return true;
+    }
+
+    /// <inheritdoc cref="TryEncode{TKey}(TKey, Span{byte}, out ReadOnlySpan{byte})"/>
+    public static bool TryEncode<TKey>(TKey? value, Span<byte> buffer, out ReadOnlySpan<byte> key)
+        where TKey : struct, INmdbxKey<TKey>
+    {
+        key = value is { } some ? Written(some.EncodeKey(buffer), buffer, typeof(TKey)) : default;
+        return value.HasValue;
+    }
+
+    /// <summary>Decodes a key encoded by <see cref="Encode{TKey}(TKey, Span{byte})"/>.</summary>
+    public static TKey DecodeKey<TKey>(ReadOnlySpan<byte> key)
+        where TKey : INmdbxKey<TKey>
+        => TKey.DecodeKey(key);
+
     /// <summary>Decodes a key encoded by <see cref="Encode(int, Span{byte})"/>.</summary>
     /// <exception cref="InvalidOperationException">The key doesn't have 4 bytes.</exception>
     public static int DecodeInt32(ReadOnlySpan<byte> key) => unchecked((int)(Read<uint>(key) - Bias32));
@@ -231,7 +274,7 @@ public static class EntityKeys
     public static byte[] DecodeBytes(ReadOnlySpan<byte> key) => key.ToArray();
 
     /// <summary>Encodes a key of a type known at run time, one of the types of the overloads above.</summary>
-    internal static ReadOnlySpan<byte> Encode<TKey>(TKey key, Span<byte> buffer)
+    internal static ReadOnlySpan<byte> EncodeAny<TKey>(TKey key, Span<byte> buffer)
     {
         // The type checks are constants for value types, so each instantiation keeps only its own branch.
         if (typeof(TKey) == typeof(int)) return Encode((int)(object)key!, buffer);
@@ -241,6 +284,9 @@ public static class EntityKeys
         if (typeof(TKey) == typeof(Guid)) return Encode((Guid)(object)key!, buffer);
         if (typeof(TKey) == typeof(string)) return Encode((string)(object)key!, buffer);
         if (typeof(TKey) == typeof(byte[])) return Encode((byte[])(object)key!, buffer);
+
+        // Boxes a value type, unless the JIT optimizes it away; the generated mappings encode these keys themselves.
+        if (key is INmdbxKey custom) return Written(custom.EncodeKey(buffer), buffer, typeof(TKey));
 
         throw new NotSupportedException($"{typeof(TKey)} is not supported as a primary key.");
     }
@@ -260,6 +306,7 @@ public static class EntityKeys
             case Guid some: key = Encode(some, buffer); return true;
             case string some: key = Encode(some, buffer); return true;
             case byte[] some: key = some; return true;
+            case INmdbxKey some: key = Written(some.EncodeKey(buffer), buffer, typeof(TValue)); return true;
             default: throw new NotSupportedException($"{typeof(TValue)} is not supported as an indexed value.");
         }
     }
@@ -290,6 +337,11 @@ public static class EntityKeys
     private static T Read<T>(ReadOnlySpan<byte> key)
         where T : unmanaged
         => key.Length == Unsafe.SizeOf<T>() ? MemoryMarshal.Read<T>(key) : throw WrongLength(key, Unsafe.SizeOf<T>());
+
+    private static ReadOnlySpan<byte> Written(int written, Span<byte> buffer, Type type)
+        => written > 0 && written <= buffer.Length
+            ? buffer[..written]
+            : throw new InvalidOperationException($"{type} encoded a key of {written} bytes, not 1 to {buffer.Length}.");
 
     private static InvalidOperationException WrongLength(ReadOnlySpan<byte> key, int expected)
         => new($"The key has {key.Length} bytes, while {expected} were expected.");

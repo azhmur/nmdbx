@@ -159,7 +159,7 @@ public readonly struct EntityTable<TEntity>
         this.CheckKeyType<TKey>();
 
         Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
-        var encodedKey = EntityKeys.EncodePooled(key, buffer, out var rented);
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
         try
         {
             if (!this.Exists || !this.Txn.TryGet(this.map, encodedKey, out var value))
@@ -187,7 +187,7 @@ public readonly struct EntityTable<TEntity>
         this.CheckKeyType<TKey>();
 
         Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
-        var encodedKey = EntityKeys.EncodePooled(key, buffer, out var rented);
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
         try
         {
             return this.Exists && this.Txn.TryGet(this.map, encodedKey, out _);
@@ -207,7 +207,7 @@ public readonly struct EntityTable<TEntity>
         this.CheckKeyType<TKey>();
 
         Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
-        var encodedKey = EntityKeys.EncodePooled(key, buffer, out var rented);
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
         try
         {
             return this.Erase(encodedKey);

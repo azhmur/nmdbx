@@ -175,7 +175,7 @@ public readonly struct EntityMultiTable<TEntity>
         CheckKeyType<TKey>();
 
         Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
-        var encodedKey = EntityKeys.EncodePooled(key, buffer, out var rented);
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
         try
         {
             if (!this.Exists || !this.Txn.TryGet(this.map, encodedKey, out var value))
@@ -202,7 +202,7 @@ public readonly struct EntityMultiTable<TEntity>
         CheckKeyType<TKey>();
 
         Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
-        var encodedKey = EntityKeys.EncodePooled(key, buffer, out var rented);
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
         try
         {
             return this.Exists && this.Txn.TryGet(this.map, encodedKey, out _, out var count) ? count : 0;
@@ -221,7 +221,7 @@ public readonly struct EntityMultiTable<TEntity>
         CheckKeyType<TKey>();
 
         Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
-        var encodedKey = EntityKeys.EncodePooled(key, buffer, out var rented);
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
         try
         {
             return this.Exists && this.Txn.TryGet(this.map, encodedKey, out _);
@@ -262,7 +262,7 @@ public readonly struct EntityMultiTable<TEntity>
         CheckKeyType<TKey>();
 
         Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
-        var encodedKey = EntityKeys.EncodePooled(key, buffer, out var rented);
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
         try
         {
             return this.Txn.Erase(this.Map, encodedKey);
@@ -305,7 +305,7 @@ public readonly struct EntityMultiTable<TEntity>
         CheckKeyType<TKey>();
 
         Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
-        var encodedKey = EntityKeys.EncodePooled(key, buffer, out var rented);
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
         try
         {
             return new Enumerable(this, encodedKey.ToArray());
