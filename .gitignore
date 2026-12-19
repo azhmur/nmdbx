@@ -366,3 +366,6 @@ FodyWeavers.xsd
 # Databases of the tools and examples, e.g. ctlogs.mdbx of nmdbx.CtLogs, and their lock files
 *.mdbx
 *.mdbx-lck
+
+# Local index and config of grepai, the semantic code search tool
+.grepai/
