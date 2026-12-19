@@ -23,10 +23,26 @@ public sealed class EntrySource(CtClient client, int batchSize)
     /// if the log doesn't serve the rest yet: some serve their latest entries or tiles a little after their tree head
     /// or checkpoint includes them.
     /// </summary>
-    public async Task<List<EntryParts>> FetchAsync(string url, LogKind kind, ulong start, ulong end, ulong treeSize,
+    public async Task<FetchedEntries> FetchAsync(string url, LogKind kind, ulong start, ulong end, ulong treeSize,
         CancellationToken cancellationToken)
     {
-        var entries = new List<EntryParts>((int)(end - start));
+        var fetched = new FetchedEntries((int)(end - start));
+        try
+        {
+            await this.FetchAsync(fetched, url, kind, start, end, treeSize, cancellationToken);
+            return fetched;
+        }
+        catch
+        {
+            fetched.Dispose();
+            throw;
+        }
+    }
+
+    private async Task FetchAsync(FetchedEntries fetched, string url, LogKind kind, ulong start, ulong end,
+        ulong treeSize, CancellationToken cancellationToken)
+    {
+        var entries = fetched.Entries;
         if (kind == LogKind.Rfc6962)
         {
             // A log returns fewer entries than asked when it caps its batches.
@@ -55,7 +71,7 @@ public sealed class EntrySource(CtClient client, int batchSize)
                 }
             }
 
-            return entries;
+            return;
         }
 
         for (var tile = start / CtClient.TileWidth; tile * CtClient.TileWidth < end; tile++)
@@ -72,7 +88,8 @@ public sealed class EntrySource(CtClient client, int batchSize)
                 break;
             }
 
-            var leaves = CtFormat.ParseTile(data);
+            fetched.Hold(data);
+            var leaves = CtFormat.ParseTile(data.Memory);
             if (leaves.Count < width)
             {
                 throw new InvalidDataException($"{url}: the tile {tile} has {leaves.Count} entries, not {width}.");
@@ -83,8 +100,6 @@ public sealed class EntrySource(CtClient client, int batchSize)
                 entries.Add(leaves[(int)i]);
             }
         }
-
-        return entries;
     }
 
     /// <summary>A chain certificate of a tiled log, fetched once for all logs.</summary>
@@ -105,4 +120,27 @@ public sealed class EntrySource(CtClient client, int batchSize)
 
     /// <summary>Forgets the issuers which are stored, to bound the memory.</summary>
     public void Forget(Fingerprint fingerprint) => this.issuers.TryRemove(fingerprint, out _);
+}
+
+/// <summary>
+/// Fetched entries, whose precertificates can be slices of tiles in pooled buffers. Dispose it once done with the
+/// entries, to return the buffers; or keep the entries, and leave it and the buffers to the GC.
+/// </summary>
+public sealed class FetchedEntries(int capacity) : IDisposable
+{
+    private readonly List<PooledBuffer> buffers = [];
+
+    public List<EntryParts> Entries { get; } = new(capacity);
+
+    internal void Hold(PooledBuffer buffer) => this.buffers.Add(buffer);
+
+    public void Dispose()
+    {
+        foreach (var buffer in this.buffers)
+        {
+            buffer.Dispose();
+        }
+
+        this.buffers.Clear();
+    }
 }

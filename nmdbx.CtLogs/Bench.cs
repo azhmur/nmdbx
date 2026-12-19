@@ -25,7 +25,8 @@ public static class Bench
             for (var next = start; next < treeSize;)
             {
                 var end = source.RangeEnd(log.Kind, next, treeSize);
-                var fetched = await source.FetchAsync(log.Url, log.Kind, next, end, treeSize, cancellationToken);
+                // Not disposed: the entries are kept, with the buffers they're slices of.
+                var fetched = (await source.FetchAsync(log.Url, log.Kind, next, end, treeSize, cancellationToken)).Entries;
                 if (fetched.Count == 0)
                 {
                     break;

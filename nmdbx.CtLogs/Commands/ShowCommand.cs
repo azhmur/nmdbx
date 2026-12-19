@@ -117,7 +117,8 @@ public sealed class ShowCommand : NetworkCommand, ICliRunAsyncWithContextAndRetu
         }
         else
         {
-            var served = (await source.FetchAsync(log.Url, log.Kind, index, index + 1, Math.Max(log.TreeSize, index + 1), cancellationToken)).Single();
+            using var fetched = await source.FetchAsync(log.Url, log.Kind, index, index + 1, Math.Max(log.TreeSize, index + 1), cancellationToken);
+            var served = fetched.Entries.Single();
             same = served.Leaf.Span.SequenceEqual(leaf.Span) && served.Tail.Span.SequenceEqual(tail.Span)
                 && served.Chain.SequenceEqual(entry.Chain)
                 && chain.Select(c => Fingerprint.Of(c)).SequenceEqual(entry.Chain);

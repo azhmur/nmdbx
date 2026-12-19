@@ -143,44 +143,47 @@ public static class CtFormat
 
     /// <summary>
     /// Reads the TileLeaf structures of a data tile of the static CT API. The leaf of each is the MerkleTreeLeaf of
-    /// RFC 6962: version 1, a timestamped entry, followed by the timestamped entry of the tile.
+    /// RFC 6962: version 1, a timestamped entry, followed by the timestamped entry of the tile. The precertificates are
+    /// slices of <paramref name="tile"/>.
     /// </summary>
     /// <exception cref="FormatException">The tile is malformed.</exception>
-    public static List<EntryParts> ParseTile(byte[] tile)
+    public static List<EntryParts> ParseTile(ReadOnlyMemory<byte> tile)
     {
         var entries = new List<EntryParts>(256);
+        var data = tile.Span;
         var position = 0;
-        while (position < tile.Length)
+        while (position < data.Length)
         {
             var start = position;
-            var timestamp = (long)ReadUInt64(tile, ref position);
-            var entryType = ReadUInt16(tile, ref position);
+            var timestamp = (long)ReadUInt64(data, ref position);
+            var entryType = ReadUInt16(data, ref position);
             if (entryType == X509Entry)
             {
-                Skip(tile, ref position, ReadUInt24(tile, ref position));
+                Skip(data, ref position, ReadUInt24(data, ref position));
             }
             else if (entryType == PrecertEntry)
             {
-                Skip(tile, ref position, 32);
-                Skip(tile, ref position, ReadUInt24(tile, ref position));
+                Skip(data, ref position, 32);
+                Skip(data, ref position, ReadUInt24(data, ref position));
             }
             else
             {
                 throw new FormatException($"Unknown entry type {entryType} in a tile.");
             }
 
-            Skip(tile, ref position, ReadUInt16(tile, ref position));
-            var timestampedEntry = tile.AsMemory(start, position - start);
+            Skip(data, ref position, ReadUInt16(data, ref position));
+            var timestampedEntry = data[start..position];
 
             var precertificate = ReadOnlyMemory<byte>.Empty;
             if (entryType == PrecertEntry)
             {
-                var length = ReadUInt24(tile, ref position);
-                precertificate = tile.AsMemory(position, length);
-                Skip(tile, ref position, length);
+                var length = ReadUInt24(data, ref position);
+                Need(data, position, length);
+                precertificate = tile.Slice(position, length);
+                position += length;
             }
 
-            var chainLength = ReadUInt16(tile, ref position);
+            var chainLength = ReadUInt16(data, ref position);
             if (chainLength % Fingerprint.Size != 0)
             {
                 throw new FormatException("The chain of a tile leaf isn't a list of fingerprints.");
@@ -189,14 +192,14 @@ public static class CtFormat
             var chain = new Fingerprint[chainLength / Fingerprint.Size];
             for (var i = 0; i < chain.Length; i++)
             {
-                chain[i] = Fingerprint.Read(tile.AsSpan(position + (i * Fingerprint.Size)));
+                chain[i] = Fingerprint.Read(data[(position + (i * Fingerprint.Size))..]);
             }
 
-            Skip(tile, ref position, chainLength);
+            Skip(data, ref position, chainLength);
 
             // version v1 (0) and leaf type timestamped_entry (0), then the timestamped entry.
             var leaf = new byte[2 + timestampedEntry.Length];
-            timestampedEntry.Span.CopyTo(leaf.AsSpan(2));
+            timestampedEntry.CopyTo(leaf.AsSpan(2));
             entries.Add(new EntryParts(entryType == X509Entry ? EntryFormat.X509 : EntryFormat.Precert, timestamp, leaf,
                 precertificate, chain, []));
         }

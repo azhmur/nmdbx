@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using nmdbx.CtLogs.Entities;
 
 namespace nmdbx.CtLogs;
@@ -47,9 +48,7 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
     /// <summary>The logs of the log list which have entries to download: not pending, rejected or retired.</summary>
     public async Task<List<LogInfo>> GetLogListAsync(CancellationToken cancellationToken)
     {
-        await using var stream = await this.GetStreamAsync(new Uri(LogListUrl), cancellationToken);
-        var list = await JsonSerializer.DeserializeAsync(stream, CtJson.Default.LogListJson, cancellationToken)
-            ?? throw new FormatException("The log list is empty.");
+        var list = await this.GetJsonAsync(new Uri(LogListUrl), CtJson.Default.LogListJson, cancellationToken);
 
         var logs = new List<LogInfo>();
         foreach (var op in list.Operators)
@@ -80,9 +79,8 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
     {
         if (kind == LogKind.Rfc6962)
         {
-            await using var stream = await this.GetStreamAsync(new Uri(url + "ct/v1/get-sth"), cancellationToken);
-            var sth = await JsonSerializer.DeserializeAsync(stream, CtJson.Default.SthJson, cancellationToken);
-            return sth?.TreeSize ?? throw new FormatException("The signed tree head is empty.");
+            var sth = await this.GetJsonAsync(new Uri(url + "ct/v1/get-sth"), CtJson.Default.SthJson, cancellationToken);
+            return sth.TreeSize;
         }
 
         // The checkpoint note: the origin, the tree size, the root hash, then the signatures.
@@ -100,17 +98,19 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
     /// </summary>
     public async Task<List<EntryJson>> GetEntriesAsync(string url, ulong start, ulong end, CancellationToken cancellationToken)
     {
-        await using var stream = await this.GetStreamAsync(new Uri($"{url}ct/v1/get-entries?start={start}&end={end}"),
-            cancellationToken);
-        var response = await JsonSerializer.DeserializeAsync(stream, CtJson.Default.EntriesJson, cancellationToken);
-        return response?.Entries ?? [];
+        var response = await this.GetJsonAsync(new Uri($"{url}ct/v1/get-entries?start={start}&end={end}"),
+            CtJson.Default.EntriesJson, cancellationToken);
+        return response.Entries;
     }
 
-    /// <summary>A data tile of a tiled log: full, or partial with <paramref name="width"/> entries. Null if it's not found.</summary>
-    public Task<byte[]?> GetTileAsync(string url, ulong tile, int width, CancellationToken cancellationToken)
+    /// <summary>
+    /// A data tile of a tiled log: full, or partial with <paramref name="width"/> entries, in a pooled buffer to dispose
+    /// once done with it. Null if it's not found.
+    /// </summary>
+    public Task<PooledBuffer?> GetTileAsync(string url, ulong tile, int width, CancellationToken cancellationToken)
     {
         var path = $"{url}tile/data/{TilePath(tile)}" + (width < TileWidth ? $".p/{width}" : "");
-        return this.GetBytesAsync(new Uri(path), cancellationToken);
+        return this.SendAsync(new Uri(path), PooledBuffer.ReadAsync, cancellationToken);
     }
 
     /// <summary>A chain certificate of a tiled log, by its fingerprint.</summary>
@@ -154,29 +154,32 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
 
     private static string WithSlash(string url) => url.EndsWith('/') ? url : url + "/";
 
-    private async Task<Stream> GetStreamAsync(Uri uri, CancellationToken cancellationToken)
-    {
-        var response = await this.SendAsync(uri, cancellationToken)
+    /// <summary>A JSON document, read as it arrives, rather than buffered whole.</summary>
+    private async Task<T> GetJsonAsync<T>(Uri uri, JsonTypeInfo<T> type, CancellationToken cancellationToken)
+        where T : class
+        => await this.SendAsync(uri, async (content, token) =>
+            {
+                await using var stream = await content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync(stream, type, token)
+                    ?? throw new FormatException($"{uri} is empty.");
+            }, cancellationToken)
             ?? throw new HttpRequestException($"{uri} is not found.", null, HttpStatusCode.NotFound);
-        return await response.Content.ReadAsStreamAsync(cancellationToken);
-    }
 
-    private async Task<byte[]?> GetBytesAsync(Uri uri, CancellationToken cancellationToken)
-    {
-        using var response = await this.SendAsync(uri, cancellationToken);
-        return response is null ? null : await response.Content.ReadAsByteArrayAsync(cancellationToken);
-    }
+    private Task<byte[]?> GetBytesAsync(Uri uri, CancellationToken cancellationToken)
+        => this.SendAsync(uri, (content, token) => content.ReadAsByteArrayAsync(token), cancellationToken);
 
     /// <summary>
-    /// Sends a GET, and retries on network errors, timeouts, 429 and 5xx, with exponential backoff or as the log asks
-    /// in Retry-After. Returns null for 404.
+    /// Sends a GET and reads the content with <paramref name="read"/>, and retries both on network errors, timeouts, 429
+    /// and 5xx, with exponential backoff or as the log asks in Retry-After. Returns null for 404.
     /// </summary>
-    private async Task<HttpResponseMessage?> SendAsync(Uri uri, CancellationToken cancellationToken)
+    private async Task<T?> SendAsync<T>(Uri uri, Func<HttpContent, CancellationToken, Task<T>> read,
+        CancellationToken cancellationToken)
+        where T : class
     {
         for (var attempt = 1; ; attempt++)
         {
             TimeSpan? retryAfter = null;
-            string failure;
+            var failure = "";
             var site = this.sites.GetOrAdd(Site(uri), _ => new SemaphoreSlim(perSite));
             var host = this.hosts.GetOrAdd(uri.Host, _ => new HostThrottle());
             // Not while the host is paused, waiting without a slot of the site, which its other hosts may use meanwhile.
@@ -185,18 +188,52 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
                 await Task.Delay(wait, cancellationToken);
             }
 
+            // The timeout of the client covers the headers only: this one covers the content too.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(http.Timeout);
+            HttpResponseMessage? response = null;
             await site.WaitAsync(cancellationToken);
             try
             {
+                // The headers only: the content is read as it arrives, into the buffers of the reader.
+                response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode is null)
+            {
+                failure = ex.Message;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                failure = "timeout";
+            }
+            finally
+            {
+                site.Release();
+            }
 
-                // The whole content, within the limit of the site.
-                var response = await http.GetAsync(uri, HttpCompletionOption.ResponseContentRead, cancellationToken);
-                if (response.IsSuccessStatusCode)
+            using (response)
+            {
+                if (response is { IsSuccessStatusCode: true })
                 {
-                    return response;
+                    try
+                    {
+                        return await read(response.Content, timeout.Token);
+                    }
+                    catch (HttpRequestException ex) when (ex.StatusCode is null)
+                    {
+                        failure = ex.Message;
+                    }
+                    catch (IOException ex)
+                    {
+                        // The connection dropped while the content arrived.
+                        failure = ex.Message;
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        failure = "timeout";
+                    }
                 }
-
-                using (response)
+                else if (response is not null)
                 {
                     var status = (int)response.StatusCode;
                     if (response.StatusCode == HttpStatusCode.NotFound)
@@ -224,24 +261,11 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
                     }
                 }
             }
-            catch (HttpRequestException ex) when (ex.StatusCode is null)
-            {
-                failure = ex.Message;
-            }
-            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                failure = "timeout";
-            }
-            finally
-            {
-                site.Release();
-            }
 
             if (attempt == MaxAttempts)
             {
                 throw new HttpRequestException($"{uri}: {failure}, after {attempt} attempts.");
             }
-
 
             var delay = retryAfter is { } asked && asked > TimeSpan.Zero
                 ? TimeSpan.FromSeconds(Math.Min(asked.TotalSeconds, 300))

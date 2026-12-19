@@ -352,7 +352,9 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
     private async Task<PreparedBatch?> PrepareAsync(CtLog log, ulong start, ulong end, ulong treeSize,
         CancellationToken cancellationToken)
     {
-        var parts = await source.FetchAsync(log.Url, log.Kind, start, end, treeSize, cancellationToken);
+        // Disposed on return: the batch holds copies of all it needs from the entries.
+        using var fetched = await source.FetchAsync(log.Url, log.Kind, start, end, treeSize, cancellationToken);
+        var parts = fetched.Entries;
         if (parts.Count == 0)
         {
             return null;
