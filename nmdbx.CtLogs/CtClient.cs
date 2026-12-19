@@ -94,13 +94,17 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
 
     /// <summary>
     /// The entries from <paramref name="start"/> to <paramref name="end"/>, both included, of an RFC 6962 log, which
-    /// can return fewer than asked.
+    /// can return fewer than asked; in a pooled buffer to dispose once done with them.
     /// </summary>
-    public async Task<List<EntryJson>> GetEntriesAsync(string url, ulong start, ulong end, CancellationToken cancellationToken)
+    public async Task<EntryBatch> GetEntriesAsync(string url, ulong start, ulong end, CancellationToken cancellationToken)
     {
-        var response = await this.GetJsonAsync(new Uri($"{url}ct/v1/get-entries?start={start}&end={end}"),
-            CtJson.Default.EntriesJson, cancellationToken);
-        return response.Entries;
+        var uri = new Uri($"{url}ct/v1/get-entries?start={start}&end={end}");
+        return await this.SendAsync(uri, async (content, token) =>
+            {
+                using var json = await PooledBuffer.ReadAsync(content, token);
+                return EntryBatch.Parse(json.Memory.Span);
+            }, cancellationToken)
+            ?? throw new HttpRequestException($"{uri} is not found.", null, HttpStatusCode.NotFound);
     }
 
     /// <summary>
@@ -364,20 +368,6 @@ public sealed class SthJson
     [JsonPropertyName("tree_size")] public ulong TreeSize { get; set; }
 }
 
-public sealed class EntriesJson
-{
-    [JsonPropertyName("entries")] public List<EntryJson> Entries { get; set; } = [];
-}
-
-/// <summary>An entry of <c>get-entries</c>, whose base64 fields are decoded.</summary>
-public sealed class EntryJson
-{
-    [JsonPropertyName("leaf_input")] public byte[] LeafInput { get; set; } = [];
-
-    [JsonPropertyName("extra_data")] public byte[] ExtraData { get; set; } = [];
-}
-
 [JsonSerializable(typeof(LogListJson))]
 [JsonSerializable(typeof(SthJson))]
-[JsonSerializable(typeof(EntriesJson))]
 internal sealed partial class CtJson : JsonSerializerContext;

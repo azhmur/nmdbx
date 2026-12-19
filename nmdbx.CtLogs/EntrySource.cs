@@ -49,7 +49,7 @@ public sealed class EntrySource(CtClient client, int batchSize)
             while (start + (ulong)entries.Count < end)
             {
                 var from = start + (ulong)entries.Count;
-                List<EntryJson> batch;
+                EntryBatch batch;
                 try
                 {
                     batch = await client.GetEntriesAsync(url, from, end - 1, cancellationToken);
@@ -60,12 +60,14 @@ public sealed class EntrySource(CtClient client, int batchSize)
                     break;
                 }
 
-                if (batch.Count == 0)
+                // Held until the entries are done with: they're slices of it.
+                fetched.Hold(batch);
+                if (batch.Entries.Count == 0)
                 {
                     break;
                 }
 
-                foreach (var entry in batch.Take((int)(end - from)))
+                foreach (var entry in batch.Entries.Take((int)(end - from)))
                 {
                     entries.Add(CtFormat.ParseRfc6962(entry.LeafInput, entry.ExtraData));
                 }
@@ -125,16 +127,17 @@ public sealed class EntrySource(CtClient client, int batchSize)
 }
 
 /// <summary>
-/// Fetched entries, whose precertificates and leaves can be slices of tiles in pooled buffers. Dispose it once done
-/// with the entries, to return the buffers; or keep the entries, and leave it and the buffers to the GC.
+/// Fetched entries, whose parts are slices of pooled buffers: of the decoded batches, or of the tiles and their leaves.
+/// Dispose it once done with the entries, to return the buffers; or keep the entries, and leave it and the buffers to
+/// the GC.
 /// </summary>
 public sealed class FetchedEntries(int capacity) : IDisposable
 {
-    private readonly List<PooledBuffer> buffers = [];
+    private readonly List<IDisposable> buffers = [];
 
     public List<EntryParts> Entries { get; } = new(capacity);
 
-    internal void Hold(PooledBuffer buffer) => this.buffers.Add(buffer);
+    internal void Hold(IDisposable buffer) => this.buffers.Add(buffer);
 
     public void Dispose()
     {

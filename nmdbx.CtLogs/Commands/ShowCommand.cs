@@ -111,9 +111,10 @@ public sealed class ShowCommand : NetworkCommand, ICliRunAsyncWithContextAndRetu
         bool same;
         if (log.Kind == LogKind.Rfc6962)
         {
-            var served = (await client.GetEntriesAsync(log.Url, index, index, cancellationToken)).Single();
-            same = served.LeafInput.AsSpan().SequenceEqual(leaf.Span)
-                && served.ExtraData.AsSpan().SequenceEqual(CtFormat.WriteExtraData(entry.Format, tail.Span, chain));
+            using var batch = await client.GetEntriesAsync(log.Url, index, index, cancellationToken);
+            var served = batch.Entries.Single();
+            same = served.LeafInput.Span.SequenceEqual(leaf.Span)
+                && served.ExtraData.Span.SequenceEqual(CtFormat.WriteExtraData(entry.Format, tail.Span, chain));
         }
         else
         {
