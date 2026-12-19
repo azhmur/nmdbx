@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Downloads Certificate Transparency logs continuously into an nmdbx database -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- LZ4.Managed targets .NET 11 only; the nmdbx libraries target .NET 10, which a .NET 11 app can use -->
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>nmdbx.CtLogs</RootNamespace>
+    <AssemblyName>ctlogs</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\nmdbx.Orm\nmdbx.Orm.csproj" />
+    <!-- The generator of nmdbx.Orm, which its package carries; a project reference needs it added explicitly -->
+    <ProjectReference Include="..\nmdbx.Orm.Generator\nmdbx.Orm.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LZ4.Managed" Version="1.11.2.1" />
+    <!-- Turns the classes of Commands into System.CommandLine commands, with a source generator -->
+    <PackageReference Include="DotMake.CommandLine" Version="3.8.0" />
+    <!-- The latest System.CommandLine 3, rather than the lowest DotMake.CommandLine allows -->
+    <PackageReference Include="System.CommandLine" Version="3.0.1" />
+    <!-- The live progress table of run -->
+    <PackageReference Include="Spectre.Console" Version="0.57.2" />
+  </ItemGroup>
+
+</Project>

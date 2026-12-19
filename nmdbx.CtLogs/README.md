@@ -1,0 +1,104 @@
+# ctlogs: Certificate Transparency logs into nmdbx
+
+A console tool that follows the Certificate Transparency logs Chrome trusts and stores their entries in an nmdbx
+database as they're logged. It uses `nmdbx.Orm` for storage and [LZ4.Managed](https://www.nuget.org/packages/LZ4.Managed)
+for compression. It targets .NET 11, because LZ4.Managed does.
+
+```
+dotnet run -c Release --project nmdbx.CtLogs -- run                  # follow all logs, from 1024 entries back
+dotnet run -c Release --project nmdbx.CtLogs -- run --log Willow --log Elephant2027
+dotnet run -c Release --project nmdbx.CtLogs -- status               # what's stored, per log
+dotnet run -c Release --project nmdbx.CtLogs -- show 12 1077465343 --verify
+dotnet run -c Release --project nmdbx.CtLogs -- bench Sycamore       # compare compression options on live entries
+```
+
+In a terminal, `run` shows a live table ([Spectre.Console](https://spectreconsole.net)): the totals, the logs most behind
+and the busiest, and the latest messages. With `--plain`, or when the output is redirected, it writes a progress line
+every 15 seconds instead.
+
+Run `ctlogs --help`, or `ctlogs run --help` for a command, to see all the options. Each command is a class in
+[`Commands`](Commands), with its options and arguments as properties.
+[DotMake.CommandLine](https://www.nuget.org/packages/DotMake.CommandLine) turns those classes into
+[System.CommandLine](https://www.nuget.org/packages/System.CommandLine) commands with a source generator. Stop with Ctrl+C or `--for <seconds>`. Either
+way each log commits its buffered entries first, and the next run resumes every log where it stopped.
+
+## What it downloads
+
+- **Which logs:** the logs of the [v3 log list](https://www.gstatic.com/ct/log_list/v3/log_list.json) that are usable,
+  qualified or read-only. The list is refreshed every 6 hours, so new logs are picked up while running.
+- **Both APIs:** RFC 6962 logs (`get-sth`, `get-entries`) and tiled logs of the
+  [static CT API](https://c2sp.org/static-ct-api) (`checkpoint`, data tiles, issuers). Since 2026 most new logs are
+  tiled, including Google's and Let's Encrypt's.
+- **Where it starts:** the latest `--backlog` entries of a log followed for the first time, 1024 by default.
+  `--from-start` downloads whole logs instead, which means billions of entries and terabytes.
+- **What isn't checked:** signatures of tree heads and checkpoints, and inclusion proofs. This is an archive, not a
+  monitor that audits logs.
+
+## How it's stored
+
+| Table | Key | Holds |
+|---|---|---|
+| `logs` | log number, auto-incremented | the log's URL and API, and how far it's downloaded |
+| `entries` | entry ID, auto-incremented | the timestamp, the leaf extensions, the certificate and the chain as fingerprints |
+| `entries.Position` | unique index: log number << 40 \| index | the entry ID |
+| `logged_certificates` | ID, auto-incremented | each certificate or precertificate once, compressed with its `TBSCertificate` |
+| `logged_certificates.Sha256` | unique index: SHA-256 of the certificate or precertificate | the ID |
+| `certificates` | SHA-256 | each chain certificate once, compressed |
+| `dictionaries` | ID, auto-incremented | the LZ4 dictionary content |
+
+- **Certificate deduplication:** a certificate or precertificate is submitted to several logs, 2–3 or more, so it's
+  stored once, keyed by its SHA-256 fingerprint (the one crt.sh shows), and each entry refers to it. The record holds
+  what the leaves of all those entries have in common: the certificate, or the issuer key hash and `TBSCertificate`,
+  plus the precertificate. The entry keeps only what's its own: the timestamp and the leaf's extensions, such as a tiled
+  log's leaf index. A precertificate that a log turned into another `TBSCertificate` than the stored one, which RFC 6962
+  doesn't allow, is caught by a check of the signed entry and stored in the entry itself, as are entries that can't be
+  parsed.
+- **Chain deduplication:** chain certificates are stored once by SHA-256 and entries refer to them, since nearly every
+  entry repeats one of a few hundred intermediates. Tiled logs already work this way.
+- **Compression:** a logged certificate's signed entry and precertificate are compressed together into one LZ4 block,
+  so the `TBSCertificate`, which both contain, is stored about once. Blocks use a 64 KB dictionary built from the first
+  certificates downloaded, which shares the structure and names common to certificates.
+- **Exact round trip:** `show --verify` fetches an entry again and checks that the stored one is byte-for-byte what the
+  log serves, including RFC 6962's `extra_data` rebuilt from the chain.
+- **Append-only entries table:** entries are keyed by the order they're stored in, not by log and index. With entries
+  of dozens of logs interleaved, keys by position insert into as many places in the B-tree and leave pages about a sixth
+  full. Measured with 86 streams: 5,575 B/entry against 965 B/entry appended. The `Position` index finds entries by
+  log and index.
+- **Per-log transactions:** each log commits its own entries, buffered until there are `--commit-entries` of them
+  (4,096 by default) or the oldest waited `--commit-interval` (10 s by default), and when it stops. libmdbx allows one
+  write transaction at a time, so logs take turns through an async gate, which blocks no thread while waiting. Buffering
+  keeps the commits, and their disk syncs, few: catching up, a commit holds about 1,600 entries.
+- **Failure isolation:** a commit that fails affects only its log, which drops its buffer and downloads again from its
+  stored position. A full disk or a damaged database stops all logs.
+- **Crash consistency:** each log's progress is updated in the same transaction as its entries, so a crash can't lose or
+  duplicate entries, and a duplicate would fail on the unique `Position` index.
+
+Measured over about 400,000 recent entries of all logs, 2,048 from each, in which each certificate or precertificate
+was in 3.2 entries on average:
+
+| Per entry | Bytes |
+|---|---|
+| As the logs serve it (leaf, precertificate, chain) | 4,630 |
+| Each entry storing its own compressed leaf and precertificate | ~1,000 (×4.6) |
+| Certificates stored once, entries by fingerprint | ~400 (×11.5) |
+| On disk: entries and logged-certificate pages, with their indexes | ~520 |
+
+The duplication depends on what's downloaded: following all logs, as `run` does, finds most certificates in 2–4 of
+them, while one log alone shares nothing. The database records its format version; one of another format, such as from
+before the deduplication, isn't opened, so download into a new one.
+
+`bench` reproduces the comparison: LZ4 HC is only about 1% smaller than the fast mode and 4–10× slower, while the
+dictionary saves about 35%.
+
+## Being a polite client
+
+- **User-Agent:** set a contact in it, e.g. `--user-agent "ctlogs (you@your-domain.org)"`, and `run` warns if it has
+  none. Sunlight logs (Geomys and others) rate-limit only clients without an email address, URL or GitHub link in their
+  User-Agent, and all such clients share one bucket of 75 requests/s: when it's saturated by others, no pacing gets
+  anonymous requests through.
+- **Rate limits:** requests to a site, such as all the logs under geomys.org, are limited to `--per-site` at a time, 2
+  by default. After a 429 or 503, the host's other requests pause until its `Retry-After`, or a second, instead of
+  collecting a 429 each, and each request retries with its own exponential backoff. The count of throttled requests is
+  in the progress.
+- **Lagging logs:** some logs serve their latest entries or tiles shortly after their tree head includes them. That
+  isn't an error: the tool retries every few seconds, and reports a log that stays stalled.

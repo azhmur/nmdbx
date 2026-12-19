@@ -362,3 +362,7 @@ MigrationBackup/
 FodyWeavers.xsd
 # Symbols of the native libmdbx builds, shipped in the package
 !nmdbx/runtimes/*/native/*.pdb
+
+# Databases of the tools and examples, e.g. ctlogs.mdbx of nmdbx.CtLogs, and their lock files
+*.mdbx
+*.mdbx-lck

@@ -40,6 +40,10 @@ dotnet run --project nmdbx.Examples -- 01-hello
 dotnet run --project nmdbx.Examples -- all
 ```
 
+The [`nmdbx.CtLogs`](nmdbx.CtLogs) console tool is a larger example of `nmdbx.Orm`: it follows the Certificate
+Transparency logs and stores their entries with deduplicated chains and LZ4 compression, about 940 bytes per entry on
+disk against about 4,550 as served.
+
 ## Reading values
 
 `Txn.Get()` and cursor reads return borrowed spans. Use them inside the transaction, before its next update.
@@ -249,10 +253,6 @@ empty table. `All()` returns entities in key order:
 | `string`                           | Ordinal (UTF-8 bytes, which is Unicode code point order).  |
 | `Guid`                             | Same as its text form.                                     |
 | `byte[]`                           | Byte by byte.                                              |
-
-`Get`, `TryGet` and `All` set the primary key from the map key, so the key must be settable: a field that isn't
-`readonly`, or a property with a `set` accessor, which can be private. A key MessagePack wouldn't serialize anyway,
-such as a private field without `[Key]`, doesn't need `[IgnoreMember]`.
 | A type implementing `INmdbxKey<T>` | Byte by byte, as the type encodes itself.                  |
 
 A type of your own can be a key: implement `INmdbxKey<TSelf>`, which encodes the value into the bytes of the map key
@@ -277,6 +277,10 @@ public readonly record struct Sha256(ulong A, ulong B, ulong C, ulong D) : INmdb
         BinaryPrimitives.ReadUInt64BigEndian(key[16..]), BinaryPrimitives.ReadUInt64BigEndian(key[24..]));
 }
 ```
+
+`Get`, `TryGet` and `All` set the primary key from the map key, so the key must be settable: a field that isn't
+`readonly`, or a property with a `set` accessor, which can be private. A key MessagePack wouldn't serialize anyway,
+such as a private field without `[Key]`, doesn't need `[IgnoreMember]`.
 
 Some keys can't be set after the entity is created: a positional record parameter, an `init` property, or a field of a
 `readonly` struct. Store those in the serialized value as well, with `StoreInValue = true`:
