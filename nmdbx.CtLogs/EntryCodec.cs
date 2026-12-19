@@ -4,8 +4,8 @@ using LZ4.Managed;
 namespace nmdbx.CtLogs;
 
 /// <summary>
-/// The LZ4 options <see cref="Bench"/> compares on entries: the fast and the high compression algorithms, and a
-/// dictionary built as nmdbx.Orm builds the ones of the compressed entities.
+/// The LZ4 options <see cref="Bench"/> compares on entries: the fast and the high compression algorithms, and the
+/// dictionaries of samples concatenated or trained with FastCover, as nmdbx.Orm trains the ones of the compressed entities.
 /// </summary>
 public static class EntryCodec
 {
@@ -28,11 +28,11 @@ public static class EntryCodec
     }
 
     /// <summary>
-    /// The content of a dictionary for entries like the samples: as LZ4 references at most the last 64 KB of a
-    /// dictionary, it's the samples concatenated, most typical last, up to 64 KB. Each sample is cut to its first
-    /// 2 KB, the certificate structure and the names common to most entries, rather than its keys and signatures.
+    /// The dictionary nmdbx.Orm built before it trained them, to compare with: the samples concatenated, the last
+    /// ones last, up to the 64 KB LZ4 references, each cut to its first 2 KB, the certificate structure and the names
+    /// common to most entries, rather than its keys and signatures. So it holds the last 32 samples or so.
     /// </summary>
-    public static byte[] BuildDictionary(IReadOnlyList<byte[]> samples)
+    public static byte[] Concatenate(IReadOnlyList<byte[]> samples)
     {
         const int size = 64 * 1024;
         const int perSample = 2048;

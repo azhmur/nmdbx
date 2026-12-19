@@ -11,7 +11,7 @@ public sealed class BenchCommand : NetworkCommand, ICliRunAsyncWithContext
 
     [CliOption(Description = "The latest entries of each log to compress.", HelpName = "entries",
         ValidationPattern = Positive, ValidationMessage = "must be a positive integer")]
-    public int Count { get; set; } = 2048;
+    public int Count { get; set; } = 8192;
 
     public async Task RunAsync(CliContext context)
     {

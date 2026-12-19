@@ -27,18 +27,19 @@ internal static class EntityCompression
     /// <summary>The map of the dictionaries: the map name of the entity, a 0 byte and the ID, to the creation time and the content.</summary>
     public const string DictionariesMapName = "nmdbx.dictionaries";
 
-    /// <summary>The samples a dictionary of an entity type is built from, every <see cref="SampleInterval"/>th value it writes.</summary>
-    public const int SampleCount = 256;
+    /// <summary>The samples a dictionary of an entity type is trained from, every <see cref="SampleInterval"/>th value it writes.</summary>
+    public const int SampleCount = 4096;
 
-    public const int SampleInterval = 8;
+    public const int SampleInterval = 4;
+
+    /// <summary>A sample is cut to its first 4 KB, which bounds the memory the samples take until the dictionary is built.</summary>
+    public const int SampleSize = 4096;
 
     private const byte Marker = 0xC1;
     private const int MaxHeaderLength = 1 + 5 + 4;
 
-    // LZ4 refers to at most the last 64 KB of a dictionary; a sample is cut to its first 2 KB, the structure and the
-    // text values share, rather than what's particular to each, e.g. keys and signatures.
-    private const int DictionarySize = 64 * 1024;
-    private const int SampleSize = 2048;
+    // LZ4 refers to at most the last 64 KB of a dictionary.
+    private const int DictionarySize = LZ4Dictionary.MaxSize;
 
     private static readonly ConcurrentDictionary<uint, Dictionary> Loaded = new();
 
@@ -92,16 +93,14 @@ internal static class EntityCompression
         return serialized;
     }
 
-    /// <summary>The dictionary of the content, of samples of serialized values: the latest samples last, up to 64 KB.</summary>
+    /// <summary>
+    /// The dictionary trained from samples of serialized values, up to 64 KB: the segments made of the strings most
+    /// frequent in all of them, which FastCover chooses, so each sample counts, rather than the last few concatenated.
+    /// </summary>
     public static Dictionary Build(IReadOnlyList<byte[]> samples)
     {
-        var content = new List<byte>(DictionarySize);
-        for (var i = samples.Count - 1; i >= 0 && content.Count < DictionarySize; i--)
-        {
-            content.InsertRange(0, samples[i].AsSpan(0, Math.Min(SampleSize, samples[i].Length)).ToArray());
-        }
-
-        var bytes = content.Count > DictionarySize ? content.GetRange(content.Count - DictionarySize, DictionarySize).ToArray() : content.ToArray();
+        var bytes = LZ4Dictionary.Train(samples.Select(sample => (ReadOnlyMemory<byte>)sample), DictionarySize)
+            .Content.ToArray();
         return Loaded.GetOrAdd(IdOf(bytes), id => new Dictionary(id, bytes));
     }
 
@@ -312,7 +311,7 @@ internal static class EntityCompression<TEntity>
                 return null;
             }
 
-            samples.Add(serialized.ToArray());
+            samples.Add(serialized[..Math.Min(serialized.Length, EntityCompression.SampleSize)].ToArray());
             if (samples.Count < EntityCompression.SampleCount)
             {
                 return null;

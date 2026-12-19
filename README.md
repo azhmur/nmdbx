@@ -389,9 +389,10 @@ public partial class Article
 }
 ```
 
-- **Dictionary:** an entity type gets an LZ4 dictionary once it has written 2,048 entities: every 8th one is a sample,
-  and the dictionary is the first 2 KB of 256 samples, up to 64 KB. Small entities which share structure and text with
-  the others, such as names and strings, compress much better with it. Before it exists, entities are
+- **Dictionary:** an entity type gets an LZ4 dictionary once it has written 16,384 entities: every 4th one is a sample,
+  cut to 4 KB, and the dictionary of up to 64 KB is trained from the 4,096 samples with FastCover, as zstd trains its
+  dictionaries: the segments made of the strings most frequent in all of them. Small entities which share structure
+  and text with the others, such as names and strings, compress much better with it. Before it exists, entities are
   compressed without one.
 - **Where dictionaries are kept:** in the map `nmdbx.dictionaries`, in the same transaction as the first entity
   compressed with them, so they're committed and aborted with it. A dictionary's ID is made from its content, so a

@@ -26,7 +26,7 @@ public sealed class NmdbxEntityAttribute(string dbiName) : Attribute
 
     /// <summary>
     /// Whether the entities are stored compressed with LZ4: with a dictionary the entity type gets once it has written
-    /// a few thousand of them, built from samples of their serialized values and kept in the map
+    /// 16,384 of them, trained from samples of their serialized values and kept in the map
     /// <c>nmdbx.dictionaries</c>. An entity is read as usual. False by default; not for an entity whose primary key
     /// isn't unique.
     /// </summary>
@@ -37,8 +37,9 @@ public sealed class NmdbxEntityAttribute(string dbiName) : Attribute
     /// turned on and off for an existing map: its entities are read either way.
     /// </para>
     /// <para>
-    /// The dictionary is built from 256 entities, every 8th written, from the first 2 KB of each. It serves the values
-    /// which share structure and text, e.g. names and strings, rather than random bytes such as hashes and keys. A
+    /// The dictionary is trained from 4,096 entities, every 4th of the first 16,384 written, from the first 4 KB of each:
+    /// with FastCover, it holds the strings most frequent in all of them. It serves the values which share structure and
+    /// text, e.g. names and strings, rather than random bytes such as hashes and keys. A
     /// process has one dictionary of an entity type for all the databases it opens: each database gets a copy of it.
     /// </para>
     /// </remarks>

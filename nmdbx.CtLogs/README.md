@@ -60,7 +60,8 @@ way each log commits its buffered entries first, and the next run resumes every 
 - **Chain deduplication:** chain certificates are stored once by SHA-256 and entries refer to them, since nearly every
   entry repeats one of a few hundred intermediates. Tiled logs already work this way.
 - **Compression:** the tables are `Compressed` entities of `nmdbx.Orm`, which compresses each record with LZ4 and a
-  dictionary of its table, built from the first 2,048 records it stores, and reads them back as usual. A logged
+  dictionary of its table, trained with FastCover from 4,096 of the first 16,384 records it stores, and reads them back
+  as usual. A logged
   certificate's signed entry and precertificate are in one record, so the `TBSCertificate`, which both contain, is
   stored about once, and its dictionary holds the structure and names common to certificates. The dictionary of the
   entries holds the fingerprints of the common chain certificates, which takes an entry from about 180 to 120 bytes.
@@ -96,7 +97,9 @@ them, while one log alone shares nothing. The database records its format versio
 before the compression by `nmdbx.Orm`, isn't opened, so download into a new one.
 
 `bench` reproduces the comparison: LZ4 HC is only about 1% smaller than the fast mode and 4–10× slower, while the
-dictionary saves about 35%.
+dictionary saves about 40%. Trained with FastCover from thousands of entries, it's 4–7% smaller again than the
+earlier dictionary of samples concatenated up to 64 KB, which held only the last 30 or so of them: on 2,048 recent
+entries of five logs, 630–690 B against 675–730 B. The gain levels off at about 4,096 samples.
 
 ## Being a polite client
 

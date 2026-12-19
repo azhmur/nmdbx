@@ -54,10 +54,9 @@ public static class Bench
             var raw = entries.Sum(entry => (long)entry.Leaf.Length + entry.Tail.Length + entry.Chain.Sum(fp => chain[fp].Length));
             var deduplicated = payloads.Sum(payload => (long)payload.Length) + entries.Sum(entry => 32L * entry.Chain.Length);
 
-            // Measured on the second half, the first one trains the dictionary.
-            var half = payloads.Count / 2;
-            var test = payloads.Skip(half).ToList();
-            var dictionary = new LZ4Dictionary(EntryCodec.BuildDictionary(payloads.Take(half).ToList()));
+            // Measured on the latest quarter; the dictionaries are made from the entries before it.
+            var training = payloads.Take(payloads.Count - payloads.Count / 4).ToList();
+            var test = payloads.Skip(training.Count).ToList();
             var testBytes = test.Sum(payload => (long)payload.Length);
 
             Console.WriteLine($"{log.Description} ({log.Kind}, {log.Url})");
@@ -66,11 +65,19 @@ public static class Bench
             Console.WriteLine($"  as served:              {raw / (double)entries.Count,8:F0} B/entry");
             Console.WriteLine($"  chain deduplicated:     {deduplicated / (double)entries.Count,8:F0} B/entry "
                 + $"(+{chain.Values.Sum(c => c.Length) / 1024.0:F0} KB of chain certificates once)");
-            Console.WriteLine($"  payloads (2nd half):    {testBytes / (double)test.Count,8:F0} B/entry");
+            Console.WriteLine($"  payloads (last {test.Count}): {testBytes / (double)test.Count,8:F0} B/entry");
             Measure("LZ4 fast", test, payload => EntryCodec.Compress(payload, null, 1));
             Measure("LZ4 HC 9", test, payload => EntryCodec.Compress(payload, null, 9));
             Measure("LZ4 HC 12", test, payload => EntryCodec.Compress(payload, null, 12));
-            Measure("LZ4 fast + dictionary", test, payload => EntryCodec.Compress(payload, dictionary, 1));
+            var concatenated = new LZ4Dictionary(EntryCodec.Concatenate(training));
+            Measure("+ concatenated dict.", test, payload => EntryCodec.Compress(payload, concatenated, 1));
+
+            // The latest samples before the test entries, more and more of them.
+            foreach (var samples in SampleCounts(training.Count))
+            {
+                var trained = LZ4Dictionary.Train(training.TakeLast(samples).Select(payload => (ReadOnlyMemory<byte>)payload));
+                Measure($"+ FastCover, {samples}", test, payload => EntryCodec.Compress(payload, trained, 1));
+            }
             Console.WriteLine();
         }
     }
@@ -79,6 +86,17 @@ public static class Bench
         => log.Description.Contains(filter, StringComparison.OrdinalIgnoreCase)
             || log.Url.Contains(filter, StringComparison.OrdinalIgnoreCase)
             || log.LogId == filter;
+
+    // 256, 1,024, 4,096 and so on, then all of them.
+    private static IEnumerable<int> SampleCounts(int available)
+    {
+        for (var count = 256; count < available; count *= 4)
+        {
+            yield return count;
+        }
+
+        yield return available;
+    }
 
     private static void Measure(string name, List<byte[]> payloads, Func<byte[], byte[]> compress)
     {

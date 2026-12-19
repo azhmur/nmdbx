@@ -78,8 +78,8 @@ public partial class PlainNote
 
 public class CompressionTests
 {
-    // Enough for the dictionary: 256 samples, every 8th entity written.
-    private const int Trained = 256 * 8;
+    // Enough for the dictionary: 4,096 samples, every 4th entity written.
+    private const int Trained = 4096 * 4;
 
     [Test]
     public async Task Entities_RoundTrip_BeforeAndAfterTheDictionary()

@@ -46,8 +46,8 @@
   <ItemGroup>
     <!-- Not private, so applications get the source generator and the analyzers of MessagePack for their entities -->
     <PackageReference Include="MessagePack" Version="4.1.1" PrivateAssets="none" />
-    <!-- Compresses the values of the entity types marked Compressed -->
-    <PackageReference Include="LZ4.Managed" Version="1.11.2.2" />
+    <!-- Compresses the values of the entity types marked Compressed, with dictionaries LZ4Dictionary.Train makes -->
+    <PackageReference Include="LZ4.Managed" Version="1.11.2.3" />
   </ItemGroup>
 
 </Project>
