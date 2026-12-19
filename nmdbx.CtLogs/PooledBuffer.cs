@@ -23,6 +23,16 @@ public sealed class PooledBuffer : IDisposable
     public ReadOnlyMemory<byte> Memory
         => this.array?.AsMemory(0, this.length) ?? throw new ObjectDisposedException(nameof(PooledBuffer));
 
+    /// <summary>The whole rented array, to write to: <see cref="Rent"/>'s buffers are of its length.</summary>
+    internal byte[] Array => this.array ?? throw new ObjectDisposedException(nameof(PooledBuffer));
+
+    /// <summary>A buffer of at least <paramref name="capacity"/> bytes, to write to through <see cref="Array"/>.</summary>
+    internal static PooledBuffer Rent(int capacity)
+    {
+        var rented = ArrayPool<byte>.Shared.Rent(capacity);
+        return new PooledBuffer(rented, rented.Length);
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref this.array, null) is { } rented)

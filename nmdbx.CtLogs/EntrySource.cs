@@ -89,7 +89,9 @@ public sealed class EntrySource(CtClient client, int batchSize)
             }
 
             fetched.Hold(data);
-            var leaves = CtFormat.ParseTile(data.Memory);
+            var leafBuffer = PooledBuffer.Rent(CtFormat.TileLeavesSize(data.Memory.Length));
+            fetched.Hold(leafBuffer);
+            var leaves = CtFormat.ParseTile(data.Memory, leafBuffer.Array);
             if (leaves.Count < width)
             {
                 throw new InvalidDataException($"{url}: the tile {tile} has {leaves.Count} entries, not {width}.");
@@ -123,8 +125,8 @@ public sealed class EntrySource(CtClient client, int batchSize)
 }
 
 /// <summary>
-/// Fetched entries, whose precertificates can be slices of tiles in pooled buffers. Dispose it once done with the
-/// entries, to return the buffers; or keep the entries, and leave it and the buffers to the GC.
+/// Fetched entries, whose precertificates and leaves can be slices of tiles in pooled buffers. Dispose it once done
+/// with the entries, to return the buffers; or keep the entries, and leave it and the buffers to the GC.
 /// </summary>
 public sealed class FetchedEntries(int capacity) : IDisposable
 {

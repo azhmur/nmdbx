@@ -105,6 +105,9 @@ public static class CtFormat
     private const ushort X509Entry = 0;
     private const ushort PrecertEntry = 1;
 
+    // The smallest TileLeaf: a timestamp, an entry type, an empty certificate, extensions and chain, with their lengths.
+    private const int MinTileLeaf = 8 + 2 + 3 + 2 + 2;
+
     /// <summary>
     /// Splits an entry of <c>get-entries</c>: the leaf, and the extra data, which is the chain of an X.509 entry, or the
     /// precertificate and its chain. Extra data which can't be parsed is kept whole, as a <see cref="EntryFormat.Raw"/>
@@ -144,14 +147,31 @@ public static class CtFormat
     /// <summary>
     /// Reads the TileLeaf structures of a data tile of the static CT API. The leaf of each is the MerkleTreeLeaf of
     /// RFC 6962: version 1, a timestamped entry, followed by the timestamped entry of the tile. The precertificates are
-    /// slices of <paramref name="tile"/>.
+    /// slices of <paramref name="tile"/>, and the leaves of an array of their own.
     /// </summary>
     /// <exception cref="FormatException">The tile is malformed.</exception>
     public static List<EntryParts> ParseTile(ReadOnlyMemory<byte> tile)
+        => ParseTile(tile, new byte[TileLeavesSize(tile.Length)]);
+
+    /// <summary>The bytes the leaves of a tile take at most, with the 2 bytes each adds to its timestamped entry.</summary>
+    public static int TileLeavesSize(int tileLength) => tileLength + (2 * ((tileLength / MinTileLeaf) + 1));
+
+    /// <summary>
+    /// Reads the TileLeaf structures of a data tile, as <see cref="ParseTile(ReadOnlyMemory{byte})"/> does, with the
+    /// leaves written one after the other to <paramref name="leaves"/>, of <see cref="TileLeavesSize"/> bytes at least.
+    /// </summary>
+    /// <exception cref="FormatException">The tile is malformed.</exception>
+    public static List<EntryParts> ParseTile(ReadOnlyMemory<byte> tile, Memory<byte> leaves)
     {
+        if (leaves.Length < TileLeavesSize(tile.Length))
+        {
+            throw new ArgumentException($"The leaves need {TileLeavesSize(tile.Length)} bytes.", nameof(leaves));
+        }
+
         var entries = new List<EntryParts>(256);
         var data = tile.Span;
         var position = 0;
+        var written = 0;
         while (position < data.Length)
         {
             var start = position;
@@ -198,8 +218,11 @@ public static class CtFormat
             Skip(data, ref position, chainLength);
 
             // version v1 (0) and leaf type timestamped_entry (0), then the timestamped entry.
-            var leaf = new byte[2 + timestampedEntry.Length];
-            timestampedEntry.CopyTo(leaf.AsSpan(2));
+            var leaf = leaves.Slice(written, 2 + timestampedEntry.Length);
+            leaf.Span[0] = 0;
+            leaf.Span[1] = 0;
+            timestampedEntry.CopyTo(leaf.Span[2..]);
+            written += leaf.Length;
             entries.Add(new EntryParts(entryType == X509Entry ? EntryFormat.X509 : EntryFormat.Precert, timestamp, leaf,
                 precertificate, chain, []));
         }
