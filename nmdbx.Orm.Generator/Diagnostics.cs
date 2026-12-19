@@ -130,6 +130,13 @@ internal static class Diagnostics
             + "which doesn't identify one entity",
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor MultiCompressed = new(
+        "NMDBX021",
+        "Multi-map entity can't be compressed",
+        "The entity type '{0}' has a primary key which isn't unique, so it can't be Compressed: the values of a key are "
+            + "ordered and told apart by their bytes",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor EmptyMapName = new(
         "NMDBX008",
         "Map name must not be empty",

@@ -368,6 +368,42 @@ entity), `All`, `Count` and `Clear`. `Find` and `All` support `.Reusing()`.
 - **What multi-maps can't have:** secondary indexes and `AutoIncrement` keys. An index points to a key, and here a key
   doesn't identify a single entity.
 
+### Compressed entities
+
+With `[NmdbxEntity("…", Compressed = true)]`, the entities are stored compressed with
+[LZ4](https://www.nuget.org/packages/LZ4.Managed), and read as usual:
+
+```csharp
+[NmdbxEntity("articles", Compressed = true)]
+[MessagePackObject]
+public partial class Article
+{
+    [IgnoreMember, NmdbxPrimaryKey(AutoIncrement = true)]
+    public long Id { get; set; }
+
+    [Key(0)]
+    public string Title { get; set; } = "";
+
+    [Key(1)]
+    public string Body { get; set; } = "";
+}
+```
+
+- **Dictionary:** an entity type gets an LZ4 dictionary once it has written 2,048 entities: every 8th one is a sample,
+  and the dictionary is the first 2 KB of 256 samples, up to 64 KB. Small entities which share structure and text with
+  the others, such as names and strings, compress much better with it. Before it exists, entities are
+  compressed without one.
+- **Where dictionaries are kept:** in the map `nmdbx.dictionaries`, in the same transaction as the first entity
+  compressed with them, so they're committed and aborted with it. A dictionary's ID is made from its content, so a
+  process uses one dictionary of an entity type for all the databases it opens, and each one gets a copy. Count that
+  map in `MaxMaps`.
+- **Nothing to lose:** an entity which compression doesn't make smaller, such as random bytes, is stored serialized, as
+  without compression. A compressed value starts with a byte MessagePack never uses, so compression can be turned on or
+  off for an existing map, and its entities are read either way.
+- **Cost:** compression runs in the write transaction, and decompression in each read of an entity, into a pooled
+  buffer. `TryGetStoredLength` gives the length an entity is stored as.
+- **Not for multi-maps:** their values are ordered and told apart by their bytes.
+
 ### Secondary indexes
 
 Mark a property or field with `[NmdbxIndex]` to look entities up by its value, or with `[NmdbxIndex(Unique = true)]` so
@@ -458,6 +494,7 @@ mistakes as compile errors:
 | NMDBX018 | An entity with an auto-incremented key is a struct.                                      |
 | NMDBX019 | An entity with a non-unique key has an auto-incremented key.                             |
 | NMDBX020 | An entity with a non-unique key has indexes.                                             |
+| NMDBX021 | An entity with a non-unique key is `Compressed`.                                         |
 
 Warning NMDBX010 means the key is stored as the map key, but MessagePack also serializes it: it's public or has
 `[Key]`, and isn't marked `[IgnoreMember]`.

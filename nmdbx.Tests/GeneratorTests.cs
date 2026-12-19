@@ -850,6 +850,37 @@ public class GeneratorTests
     }
 
     [Test]
+    public async Task Compressed_IsGenerated()
+    {
+        var result = Run("""
+            [NmdbxEntity("c", Compressed = true)]
+            [MessagePackObject]
+            public partial class C { [IgnoreMember, NmdbxPrimaryKey] public int Id { get; set; } }
+
+            [NmdbxEntity("p")]
+            [MessagePackObject]
+            public partial class P { [IgnoreMember, NmdbxPrimaryKey] public int Id { get; set; } }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedSources.Single(source => source.Contains("<global::C>"))).Contains("Compressed => true");
+        await Assert.That(result.GeneratedSources.Single(source => source.Contains("<global::P>"))).DoesNotContain("Compressed");
+    }
+
+    [Test]
+    public async Task MultiEntity_Compressed_ReportsNmdbx021()
+    {
+        var result = Run("""
+            [NmdbxEntity("m", Compressed = true)]
+            [MessagePackObject]
+            public partial class M { [IgnoreMember, NmdbxPrimaryKey(Unique = false)] public int Id { get; set; } }
+            """);
+
+        await Assert.That(result.Ids).IsEquivalentTo(["NMDBX021"]);
+    }
+
+    [Test]
     public async Task GenericEntity_ReportsNmdbx007()
     {
         var result = Run("""

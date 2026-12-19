@@ -96,6 +96,12 @@ public sealed class EntityGenerator : IIncrementalGenerator
             diagnostics.Add(DiagnosticInfo.Create(Diagnostics.MultiIndexes, typeLocation, typeName));
         }
 
+        var compressed = attribute.NamedArguments.Any(argument => argument is { Key: "Compressed", Value.Value: true });
+        if (key is { Multi: true } && compressed)
+        {
+            diagnostics.Add(DiagnosticInfo.Create(Diagnostics.MultiCompressed, typeLocation, typeName));
+        }
+
         if (key is null || HasErrors(diagnostics))
         {
             return new EntityResult(null, new EquatableArray<DiagnosticInfo>(diagnostics.ToArray()));
@@ -124,7 +130,8 @@ public sealed class EntityGenerator : IIncrementalGenerator
             ExtensionsClass(type),
             key.Value.AutoIncrement,
             key.Value.Multi,
-            IsCustomKeyType(key.Value.Type));
+            IsCustomKeyType(key.Value.Type),
+            compressed);
 
         // Warnings only.
         return new EntityResult(entity, new EquatableArray<DiagnosticInfo>(diagnostics.ToArray()));
@@ -634,6 +641,12 @@ public sealed class EntityGenerator : IIncrementalGenerator
             Line($"static ulong {contract}.GetSequenceKey({entity.FullName} entity) => {key} > 0 ? (ulong){key} : 0UL;");
             Line("");
             Line($"static void {contract}.SetSequenceKey(ref {entity.FullName} entity, ulong key) => {key} = checked(({entity.KeyType})key);");
+        }
+
+        if (entity.Compressed)
+        {
+            Line("");
+            Line($"static bool {contract}.Compressed => true;");
         }
 
         if (entity.Indexes.Length != 0)

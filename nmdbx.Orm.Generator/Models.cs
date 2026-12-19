@@ -23,6 +23,7 @@ internal sealed record EntityResult(EntityModel? Entity, EquatableArray<Diagnost
 /// in the value.
 /// </param>
 /// <param name="CustomKey">Whether the key type encodes itself, implementing <c>INmdbxKey&lt;TSelf&gt;</c>.</param>
+/// <param name="Compressed">Whether the values are compressed, by <c>NmdbxEntityAttribute.Compressed</c>.</param>
 internal sealed record EntityModel(
     string? Namespace,
     EquatableArray<TypeDeclaration> ContainingTypes,
@@ -39,7 +40,8 @@ internal sealed record EntityModel(
     string ExtensionsClass,
     bool AutoIncrement,
     bool Multi,
-    bool CustomKey);
+    bool CustomKey,
+    bool Compressed);
 
 /// <param name="Member">The name of the indexed member.</param>
 /// <param name="MemberAccess">The name of the member, escaped if it's a keyword.</param>

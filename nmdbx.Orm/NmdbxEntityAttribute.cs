@@ -23,4 +23,24 @@ public sealed class NmdbxEntityAttribute(string dbiName) : Attribute
     public string DbiName { get; } = !string.IsNullOrEmpty(dbiName)
         ? dbiName
         : throw new ArgumentException("The map name must not be empty.", nameof(dbiName));
+
+    /// <summary>
+    /// Whether the entities are stored compressed with LZ4: with a dictionary the entity type gets once it has written
+    /// a few thousand of them, built from samples of their serialized values and kept in the map
+    /// <c>nmdbx.dictionaries</c>. An entity is read as usual. False by default; not for an entity whose primary key
+    /// isn't unique.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Before the dictionary exists, entities are compressed without one. An entity which compression doesn't make
+    /// smaller is stored serialized, as without compression, so small entities cost nothing more. Compression can be
+    /// turned on and off for an existing map: its entities are read either way.
+    /// </para>
+    /// <para>
+    /// The dictionary is built from 256 entities, every 8th written, from the first 2 KB of each. It serves the values
+    /// which share structure and text, e.g. names and strings, rather than random bytes such as hashes and keys. A
+    /// process has one dictionary of an entity type for all the databases it opens: each database gets a copy of it.
+    /// </para>
+    /// </remarks>
+    public bool Compressed { get; set; }
 }

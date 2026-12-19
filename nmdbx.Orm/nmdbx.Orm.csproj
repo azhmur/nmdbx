@@ -13,8 +13,8 @@
   <PropertyGroup>
     <PackageId>nmdbx.Orm</PackageId>
     <Authors>Anatoly Zhmur</Authors>
-    <Description>Basic object mapping for nmdbx: stores entities marked with [NmdbxEntity] in libmdbx maps, keyed by their [NmdbxPrimaryKey] member and serialized with MessagePack for C#. The mapping is made by a source generator, so it needs no reflection.</Description>
-    <PackageTags>mdbx;libmdbx;lmdb;key-value;database;embedded;orm;messagepack</PackageTags>
+    <Description>Basic object mapping for nmdbx: stores entities marked with [NmdbxEntity] in libmdbx maps, keyed by their [NmdbxPrimaryKey] member and serialized with MessagePack for C#, optionally compressed with LZ4 and dictionaries it builds from them. The mapping is made by a source generator, so it needs no reflection.</Description>
+    <PackageTags>mdbx;libmdbx;lmdb;key-value;database;embedded;orm;messagepack;lz4</PackageTags>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/azhmur/nmdbx</PackageProjectUrl>
@@ -46,6 +46,8 @@
   <ItemGroup>
     <!-- Not private, so applications get the source generator and the analyzers of MessagePack for their entities -->
     <PackageReference Include="MessagePack" Version="4.1.1" PrivateAssets="none" />
+    <!-- Compresses the values of the entity types marked Compressed -->
+    <PackageReference Include="LZ4.Managed" Version="1.11.2.2" />
   </ItemGroup>
 
 </Project>

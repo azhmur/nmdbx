@@ -80,6 +80,9 @@ public interface INmdbxEntity<TEntity> : INmdbxEntityMapping<TEntity>
     static virtual void SetSequenceKey(ref TEntity entity, ulong key)
         => throw new NotSupportedException($"{typeof(TEntity).Name} has no auto-incremented key.");
 
+    /// <summary>Whether the entities are stored compressed, see <see cref="NmdbxEntityAttribute.Compressed"/>. False by default.</summary>
+    static virtual bool Compressed => false;
+
     /// <summary>The indexes of the entity type, given by <see cref="NmdbxIndexAttribute"/>. None by default.</summary>
     static virtual IReadOnlyList<EntityIndexInfo<TEntity>> Indexes => Array.Empty<EntityIndexInfo<TEntity>>();
 }

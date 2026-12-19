@@ -169,7 +169,7 @@ public readonly struct EntityTable<TEntity>
             }
 
             // The key the caller passed, rather than one decoded from the map.
-            entity = MessagePackSerializer.Deserialize<TEntity>(value, this.options)!;
+            entity = this.Deserialize(value);
             TEntity.SetKeyValue(ref entity, key, encodedKey);
             return true;
         }
@@ -191,6 +191,36 @@ public readonly struct EntityTable<TEntity>
         try
         {
             return this.Exists && this.Txn.TryGet(this.map, encodedKey, out _);
+        }
+        finally
+        {
+            EntityKeys.Return(rented);
+        }
+    }
+
+    /// <summary>
+    /// The length of the value the entity with the key is stored as: its serialization, or the compressed one, see
+    /// <see cref="NmdbxEntityAttribute.Compressed"/>.
+    /// </summary>
+    /// <inheritdoc cref="Get{TKey}" path="/typeparam"/>
+    /// <returns>false if no entity with the key exists.</returns>
+    /// <exception cref="ArgumentException"><typeparamref name="TKey"/> is not the type of the primary key.</exception>
+    public bool TryGetStoredLength<TKey>(TKey key, out int length)
+    {
+        this.CheckKeyType<TKey>();
+
+        Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
+        try
+        {
+            if (!this.Exists || !this.Txn.TryGet(this.map, encodedKey, out var value))
+            {
+                length = 0;
+                return false;
+            }
+
+            length = value.Length;
+            return true;
         }
         finally
         {
@@ -231,7 +261,7 @@ public readonly struct EntityTable<TEntity>
             return false;
         }
 
-        var old = Read(encodedKey, value, this.options);
+        var old = this.Read(encodedKey, value);
         var infos = TEntity.Indexes;
         Span<byte> indexBuffer = stackalloc byte[EntityKeys.BufferSize];
         for (var i = 0; i < indexMaps.Length; i++)
@@ -386,7 +416,7 @@ public readonly struct EntityTable<TEntity>
 
     /// <summary>Deserializes the record: into a new entity, or into <paramref name="entity"/> itself to reuse it.</summary>
     private TEntity Materialize(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool reuse, TEntity entity)
-        => reuse ? this.Populate(key, value, entity) : Read(key, value, this.options);
+        => reuse ? this.Populate(key, value, entity) : this.Read(key, value);
 
     private EntityIndex<TEntity, TValue> CreateIndex<TValue>(int position, EntityIndexInfo<TEntity> info)
     {
@@ -485,10 +515,15 @@ public readonly struct EntityTable<TEntity>
         // Taken out of the cache while in use, in case a serialization callback writes another entity.
         var buffer = cachedBuffer ?? new ArrayBufferWriter<byte>();
         cachedBuffer = null;
+        byte[]? compressed = null;
         try
         {
             MessagePackSerializer.Serialize(buffer, entity, this.Options);
             var value = buffer.WrittenSpan;
+            if (TEntity.Compressed)
+            {
+                value = EntityCompression.Compress(value, EntityCompression<TEntity>.Prepare(this.Txn, value), out compressed);
+            }
 
             if (TEntity.Indexes.Count != 0)
             {
@@ -512,6 +547,11 @@ public readonly struct EntityTable<TEntity>
         }
         finally
         {
+            if (compressed is not null)
+            {
+                ArrayPool<byte>.Shared.Return(compressed);
+            }
+
             if (buffer.Capacity <= MaxCachedBufferSize)
             {
                 buffer.ResetWrittenCount();
@@ -546,7 +586,7 @@ public readonly struct EntityTable<TEntity>
         }
 
         // Read before the write, which invalidates the old value.
-        var old = exists ? Read(key, oldValue, this.options) : default;
+        var old = exists ? this.Read(key, oldValue) : default;
 
         // A scalar value is encoded on the stack, again for the writes. The elements of a collection are encoded once,
         // into pooled sets, which are compared: only the elements the entity gets and the ones it loses are written.
@@ -733,18 +773,53 @@ public readonly struct EntityTable<TEntity>
     /// <summary>Deserializes into the entity, which MessagePack creates if it's null or can't be filled.</summary>
     private TEntity Populate(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, TEntity entity)
     {
-        MessagePackSerializer.Deserialize(value, ref entity!, this.options);
+        if (EntityCompression.IsCompressed(value))
+        {
+            var serialized = EntityCompression.Decompress(this.Txn, TEntity.MapName, value, out var rented);
+            try
+            {
+                MessagePackSerializer.Deserialize(serialized, ref entity!, this.options);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+        else
+        {
+            MessagePackSerializer.Deserialize(value, ref entity!, this.options);
+        }
+
         TEntity.SetKey(ref entity, key);
         return entity;
     }
 
-    // Reads the value in place: MessagePack copies whatever the entity keeps, so it doesn't refer to the database.
     // Sets the key from the map key, if it's not stored in the value.
-    private static TEntity Read(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, MessagePackSerializerOptions options)
+    private TEntity Read(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
     {
-        var entity = MessagePackSerializer.Deserialize<TEntity>(value, options)!;
+        var entity = this.Deserialize(value);
         TEntity.SetKey(ref entity, key);
         return entity;
+    }
+
+    // Reads the value in place, or decompressed into a pooled array: MessagePack copies whatever the entity keeps, so
+    // it refers to neither. A compressed value is read even if the entity type isn't compressed anymore.
+    private TEntity Deserialize(ReadOnlySpan<byte> value)
+    {
+        if (!EntityCompression.IsCompressed(value))
+        {
+            return MessagePackSerializer.Deserialize<TEntity>(value, this.options)!;
+        }
+
+        var serialized = EntityCompression.Decompress(this.Txn, TEntity.MapName, value, out var rented);
+        try
+        {
+            return MessagePackSerializer.Deserialize<TEntity>(serialized, this.options)!;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     /// <summary>
