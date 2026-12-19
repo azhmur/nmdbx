@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using DotMake.CommandLine;
+using nmdbx.CtLogs.Entities;
 using nmdbx.Orm;
 
 namespace nmdbx.CtLogs.Commands;
@@ -30,7 +31,9 @@ public sealed class ShowCommand : NetworkCommand, ICliRunAsyncWithContextAndRetu
         CtLog log;
         CtEntry entry;
         byte[] leafBytes, tailBytes;
-        int sharedLength;
+        int storedLength, sharedLength = 0, metadataLength = 0;
+        LoggedCertificate? logged;
+        CertificateMetadata? metadata = null;
         var chain = new List<byte[]>();
         using (var txn = store.Env.StartRead())
         {
@@ -45,12 +48,23 @@ public sealed class ShowCommand : NetworkCommand, ICliRunAsyncWithContextAndRetu
             }
 
             entry = found;
-            (leafBytes, tailBytes, sharedLength) = Store.ReadEntry(txn, entry, id => txn.Table<CompressionDictionary>().Get(id).Content);
+            (leafBytes, tailBytes, logged) = Store.ReadEntry(txn, entry);
+            storedLength = Store.StoredLength(txn.Table<CtEntry>(), entry.Id);
+            if (logged is not null)
+            {
+                sharedLength = Store.StoredLength(txn.Table<LoggedCertificate>(), logged.Id);
+                var metadataTable = txn.Table<CertificateMetadata>();
+                if (metadataTable.TryGet(logged.Id, out var stored))
+                {
+                    (metadata, metadataLength) = (stored, Store.StoredLength(metadataTable, logged.Id));
+                }
+            }
+
             var certificates = txn.Table<ChainCertificate>();
             foreach (var fingerprint in entry.Chain)
             {
                 var certificate = certificates.Get(fingerprint);
-                chain.Add(EntryCodec.Decompress(certificate.Compressed, certificate.Length, []));
+                chain.Add(certificate.Der);
             }
         }
 
@@ -58,8 +72,8 @@ public sealed class ShowCommand : NetworkCommand, ICliRunAsyncWithContextAndRetu
         var tail = tailBytes.AsMemory();
         Console.WriteLine($"{log.Description} #{index:N0}, logged {DateTimeOffset.FromUnixTimeMilliseconds(entry.Timestamp):u}, {entry.Format}");
         Console.WriteLine($"  Leaf hash:  {Convert.ToBase64String(SHA256.HashData([0, .. leaf.Span]))}");
-        Console.WriteLine($"  Stored:     {entry.StoredLength} bytes, of {leaf.Length + tail.Length + chain.Sum(c => c.Length)}"
-            + (entry.Certificate is { } logged ? $", and {sharedLength} bytes of the logged certificate {logged}" : ""));
+        Console.WriteLine($"  Stored:     {storedLength} bytes, of {leaf.Length + tail.Length + chain.Sum(c => c.Length)}"
+            + (entry.Certificate is { } loggedFingerprint ? $", and {sharedLength} bytes of the logged certificate {loggedFingerprint}" : ""));
         if (entry.Format != EntryFormat.Raw)
         {
             var der = CtFormat.LeafCertificate(leaf) ?? tail;
@@ -72,6 +86,13 @@ public sealed class ShowCommand : NetworkCommand, ICliRunAsyncWithContextAndRetu
             {
                 var all = names.EnumerateDnsNames().Concat(names.EnumerateIPAddresses().Select(ip => ip.ToString())).ToList();
                 Console.WriteLine($"  Names:      {string.Join(", ", all.Take(8))}{(all.Count > 8 ? $" and {all.Count - 8} more" : "")}");
+            }
+
+            if (metadata is not null)
+            {
+                var expires = DateTimeOffset.FromUnixTimeMilliseconds(metadata.NotAfter);
+                Console.WriteLine($"  Metadata:   {metadataLength} bytes: {metadata.DnsNames.Length} DNS names, "
+                    + $"{metadata.IpAddresses.Length} IP addresses, valid to {expires:u}");
             }
 
             foreach (var der2 in chain)

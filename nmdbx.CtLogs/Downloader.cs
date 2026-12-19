@@ -1,7 +1,6 @@
-using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using LZ4.Managed;
+using nmdbx.CtLogs.Entities;
 using nmdbx.Orm;
 
 namespace nmdbx.CtLogs;
@@ -27,19 +26,11 @@ public sealed record DownloadOptions(
 /// Follows the logs of the log list: downloads their new entries as they grow, and commits them in transactions of
 /// each log, of the entries it buffered since its last commit.
 /// </summary>
-public sealed class Downloader(Store store, CtClient client, EntrySource source, EntryCodec codec, DownloadOptions options,
-    TextWriter output)
+public sealed class Downloader(Store store, CtClient client, EntrySource source, DownloadOptions options, TextWriter output)
 {
-    // The samples the first dictionary is built from: every 8th of the first entries, so they come from several logs.
-    private const int DictionarySamples = 256;
-    private const int SampleEvery = 8;
-
-    private readonly List<byte[]> samples = [];
     private readonly ConcurrentDictionary<uint, LogStatus> logs = new();
     private Exception? fatal;
     private CancellationTokenSource? stop;
-    private int dictionaryRequested;
-    private long sampleCounter;
     private long entries;
     private long commits;
     private long rawBytes;
@@ -323,10 +314,10 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
     private async Task CommitAsync(LogState state, CancellationToken cancellationToken)
     {
         var count = state.Entries.Count;
-        long shared;
+        long stored;
         try
         {
-            shared = await store.AppendAsync(state.Log.Number, state.Committed, state.TreeSize, state.Entries,
+            stored = await store.AppendAsync(state.Log.Number, state.Committed, state.TreeSize, state.Entries,
                 state.LoggedCertificates, state.Certificates, state.RawBytes, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -343,7 +334,7 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
 
         Interlocked.Add(ref this.entries, count);
         Interlocked.Add(ref this.rawBytes, state.RawBytes);
-        Interlocked.Add(ref this.storedBytes, state.StoredBytes + shared);
+        Interlocked.Add(ref this.storedBytes, stored);
         Interlocked.Increment(ref this.commits);
         if (this.logs.TryGetValue(state.Log.Number, out var status))
         {
@@ -356,7 +347,7 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
 
     /// <summary>
     /// Fetches the entries of a range and prepares them for storing: with their chains, and their certificates or
-    /// precertificates compressed, unless they're stored already.
+    /// precertificates and their metadata, unless they're stored already.
     /// </summary>
     private async Task<PreparedBatch?> PrepareAsync(CtLog log, ulong start, ulong end, ulong treeSize,
         CancellationToken cancellationToken)
@@ -375,12 +366,11 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
         }
 
         var checks = store.FindLoggedCertificates(split.Where(s => s is not null).Select(s => s!.Value.Fingerprint));
-        var loggedCertificates = new Dictionary<Fingerprint, LoggedCertificate>();
+        var loggedCertificates = new Dictionary<Fingerprint, NewLoggedCertificate>();
 
         var certificates = new Dictionary<Fingerprint, byte[]>();
         var prepared = new CtEntry[parts.Count];
         long raw = 0;
-        long stored = 0;
         for (var i = 0; i < parts.Count; i++)
         {
             var entry = parts[i];
@@ -419,7 +409,18 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
                 var check = entry.Format == EntryFormat.Precert ? Store.Check(signedEntry) : 0;
                 if (!checks.TryGetValue(fingerprint1, out var known))
                 {
-                    loggedCertificates[fingerprint1] = this.CompressCertificate(fingerprint1, entry.Format, check, signedEntry, entry.Tail.Span);
+                    // Parsed here, on the pool, rather than in the write transaction.
+                    var der = entry.Format == EntryFormat.X509 ? signedEntry[3..] : entry.Tail.Span;
+                    loggedCertificates[fingerprint1] = new NewLoggedCertificate(
+                        new LoggedCertificate
+                        {
+                            Sha256 = fingerprint1,
+                            Format = entry.Format,
+                            Check = check,
+                            SignedEntry = signedEntry.ToArray(),
+                            Precertificate = entry.Tail.ToArray(),
+                        },
+                        CertificateParser.Parse(der));
                     checks[fingerprint1] = known = check;
                 }
 
@@ -435,39 +436,22 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
                         Extensions = entry.Leaf.Span[extensions].ToArray(),
                         Chain = chain,
                     };
-                    stored += prepared[i].StoredLength;
                     continue;
                 }
             }
 
-            var payloadLength = entry.Leaf.Length + entry.Tail.Length;
-            var payload = ArrayPool<byte>.Shared.Rent(payloadLength);
-            try
+            prepared[i] = new CtEntry
             {
-                entry.Leaf.Span.CopyTo(payload);
-                entry.Tail.Span.CopyTo(payload.AsSpan(entry.Leaf.Length));
-                this.Sample(payload.AsSpan(0, payloadLength));
-                prepared[i] = new CtEntry
-                {
-                    Position = CtEntry.MakePosition(log.Number, start + (ulong)i),
-                    Timestamp = entry.Timestamp,
-                    Format = entry.Format,
-                    LeafLength = entry.Leaf.Length,
-                    RawLength = payloadLength,
-                    Payload = codec.Compress(payload.AsSpan(0, payloadLength), out var dictionary),
-                    Dictionary = dictionary,
-                    Chain = chain,
-                };
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(payload);
-            }
-
-            stored += prepared[i].StoredLength;
+                Position = CtEntry.MakePosition(log.Number, start + (ulong)i),
+                Timestamp = entry.Timestamp,
+                Format = entry.Format,
+                Leaf = entry.Leaf.ToArray(),
+                Tail = entry.Tail.ToArray(),
+                Chain = chain,
+            };
         }
 
-        return new PreparedBatch(prepared, loggedCertificates, certificates, raw, stored);
+        return new PreparedBatch(prepared, loggedCertificates, certificates, raw);
     }
 
     /// <summary>
@@ -493,73 +477,6 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
         {
             return null;
         }
-    }
-
-    private LoggedCertificate CompressCertificate(Fingerprint fingerprint, EntryFormat format, ulong check,
-        ReadOnlySpan<byte> signedEntry, ReadOnlySpan<byte> precertificate)
-    {
-        var length = signedEntry.Length + precertificate.Length;
-        var payload = ArrayPool<byte>.Shared.Rent(length);
-        try
-        {
-            signedEntry.CopyTo(payload);
-            precertificate.CopyTo(payload.AsSpan(signedEntry.Length));
-            this.Sample(payload.AsSpan(0, length));
-            return new LoggedCertificate
-            {
-                Sha256 = fingerprint,
-                Format = format,
-                Check = check,
-                SignedEntryLength = signedEntry.Length,
-                RawLength = length,
-                Payload = codec.Compress(payload.AsSpan(0, length), out var dictionary),
-                Dictionary = dictionary,
-            };
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(payload);
-        }
-    }
-
-    /// <summary>Collects samples until there are enough for the first dictionary, which it then stores and uses.</summary>
-    private void Sample(ReadOnlySpan<byte> payload)
-    {
-        if (codec.Dictionary is not null || Volatile.Read(ref this.dictionaryRequested) != 0
-            || Interlocked.Increment(ref this.sampleCounter) % SampleEvery != 0)
-        {
-            return;
-        }
-
-        lock (this.samples)
-        {
-            if (this.samples.Count >= DictionarySamples)
-            {
-                return;
-            }
-
-            this.samples.Add(payload.ToArray());
-            if (this.samples.Count < DictionarySamples)
-            {
-                return;
-            }
-        }
-
-        Interlocked.Exchange(ref this.dictionaryRequested, 1);
-        var content = EntryCodec.BuildDictionary(this.samples);
-        _ = Task.Run(async () =>
-        {
-            var id = await store.WriteAsync(txn =>
-            {
-                var dictionary = new CompressionDictionary { Content = content, CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
-                txn.Table<CompressionDictionary>().Insert(dictionary);
-                return dictionary.Id;
-            }, CancellationToken.None);
-
-            // Once it's committed: an entry is never stored with a dictionary which isn't.
-            codec.Dictionary = new ActiveDictionary(id, new LZ4Dictionary(content));
-            output.WriteLine($"{Now} Built LZ4 dictionary {id} from {DictionarySamples} entries ({content.Length / 1024} KB).");
-        });
     }
 
     private async Task ReportAsync(CancellationToken cancellationToken)
@@ -605,8 +522,8 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
 
     /// <summary>The entries of a range, prepared for storing.</summary>
     /// <param name="LoggedCertificates">The ones which weren't stored when the batch was prepared.</param>
-    private sealed record PreparedBatch(CtEntry[] Entries, Dictionary<Fingerprint, LoggedCertificate> LoggedCertificates,
-        Dictionary<Fingerprint, byte[]> Certificates, long RawBytes, long StoredBytes);
+    private sealed record PreparedBatch(CtEntry[] Entries, Dictionary<Fingerprint, NewLoggedCertificate> LoggedCertificates,
+        Dictionary<Fingerprint, byte[]> Certificates, long RawBytes);
 
     /// <summary>A log being followed: how far it's downloaded and committed, and the entries buffered in between.</summary>
     private sealed class LogState(CtLog log)
@@ -623,13 +540,11 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
 
         public List<CtEntry> Entries { get; } = [];
 
-        public Dictionary<Fingerprint, LoggedCertificate> LoggedCertificates { get; } = [];
+        public Dictionary<Fingerprint, NewLoggedCertificate> LoggedCertificates { get; } = [];
 
         public Dictionary<Fingerprint, byte[]> Certificates { get; } = [];
 
         public long RawBytes { get; private set; }
-
-        public long StoredBytes { get; private set; }
 
         public ulong TreeSize { get; private set; }
 
@@ -654,7 +569,7 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
                 this.LoggedCertificates.TryAdd(fingerprint, certificate);
             }
 
-            (this.RawBytes, this.StoredBytes) = (this.RawBytes + batch.RawBytes, this.StoredBytes + batch.StoredBytes);
+            this.RawBytes += batch.RawBytes;
             this.TreeSize = Math.Max(this.TreeSize, treeSize);
             this.Next += (ulong)batch.Entries.Length;
         }
@@ -664,7 +579,7 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
             this.Entries.Clear();
             this.LoggedCertificates.Clear();
             this.Certificates.Clear();
-            (this.RawBytes, this.StoredBytes) = (0, 0);
+            this.RawBytes = 0;
         }
     }
 }

@@ -3,36 +3,14 @@ using LZ4.Managed;
 
 namespace nmdbx.CtLogs;
 
-/// <summary>A dictionary in use: its ID in the database, and its content digested for compression.</summary>
-public sealed record ActiveDictionary(uint Id, LZ4Dictionary Dictionary);
-
 /// <summary>
-/// Compresses entries into LZ4 blocks: with the current dictionary if there is one, which favors small similar entries,
-/// otherwise with the fast or the high compression algorithm of the level.
+/// The LZ4 options <see cref="Bench"/> compares on entries: the fast and the high compression algorithms, and a
+/// dictionary built as nmdbx.Orm builds the ones of the compressed entities.
 /// </summary>
-/// <param name="level">1 for the fast algorithm, 2 to 12 for the high compression ones, without a dictionary.</param>
-public sealed class EntryCodec(int level)
+public static class EntryCodec
 {
-    private volatile ActiveDictionary? dictionary;
-
-    /// <summary>The dictionary to compress with, or null for none.</summary>
-    public ActiveDictionary? Dictionary
-    {
-        get => this.dictionary;
-        set => this.dictionary = value;
-    }
-
-    public int Level => level;
-
-    /// <summary>Compresses the data into a new LZ4 block.</summary>
-    /// <param name="dictionaryId">The ID of the dictionary used, 0 for none.</param>
-    public byte[] Compress(ReadOnlySpan<byte> data, out uint dictionaryId)
-    {
-        var current = this.dictionary;
-        dictionaryId = current?.Id ?? 0;
-        return Compress(data, current?.Dictionary, level);
-    }
-
+    /// <summary>Compresses the data into a new LZ4 block: with the dictionary, or with the algorithm of the level.</summary>
+    /// <param name="level">1 for the fast algorithm, 2 to 12 for the high compression ones, without a dictionary.</param>
     public static byte[] Compress(ReadOnlySpan<byte> data, LZ4Dictionary? dictionary, int level)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(LZ4Codec.CompressBound(data.Length));
@@ -47,17 +25,6 @@ public sealed class EntryCodec(int level)
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
-    }
-
-    /// <summary>Decompresses an LZ4 block of the known length, compressed with the dictionary content, if any.</summary>
-    /// <exception cref="InvalidDataException">The block is malformed, or not of the length.</exception>
-    public static byte[] Decompress(ReadOnlySpan<byte> block, int length, ReadOnlySpan<byte> dictionary)
-    {
-        var data = new byte[length];
-        var written = dictionary.IsEmpty
-            ? LZ4Codec.Decompress(block, data)
-            : LZ4Codec.Decompress(block, data, dictionary);
-        return written == length ? data : throw new InvalidDataException($"An LZ4 block decompressed to {written} bytes, not {length}.");
     }
 
     /// <summary>

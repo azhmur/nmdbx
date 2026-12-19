@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using nmdbx.CtLogs.Entities;
 using nmdbx.Orm;
 
 namespace nmdbx.CtLogs;
@@ -19,9 +20,10 @@ public sealed class Store : IDisposable
 
     /// <summary>
     /// The version of the format of the database, which changes when what's stored does. 2: certificates stored once, as
-    /// logged certificates. 3: fingerprints as MessagePack binary, the chain as an array of them.
+    /// logged certificates. 3: fingerprints as MessagePack binary, the chain as an array of them. 4: entities
+    /// compressed by nmdbx.Orm, with the dictionaries it keeps, and the metadata of the logged certificates.
     /// </summary>
-    public const int FormatVersion = 3;
+    public const int FormatVersion = 4;
 
     private Store(Env env, bool write)
     {
@@ -35,7 +37,7 @@ public sealed class Store : IDisposable
         using var txn = env.StartRead();
         foreach (var certificate in txn.Table<ChainCertificate>().All().Reusing())
         {
-            this.certificates[certificate.Sha256] = certificate.Length;
+            this.certificates[certificate.Sha256] = certificate.Der.Length;
         }
     }
 
@@ -153,22 +155,23 @@ public sealed class Store : IDisposable
 
     /// <summary>The leaf and the precertificate, or the raw extra data, of a stored entry, as the log serves them.</summary>
     /// <remarks>An entry has either a logged certificate, or a payload of its own.</remarks>
-    /// <param name="dictionary">The content of a dictionary, by its ID.</param>
-    /// <returns>Also the compressed length of the logged certificate, 0 for an entry with its own payload.</returns>
-    public static (byte[] Leaf, byte[] Tail, int SharedLength) ReadEntry(Txn txn, CtEntry entry, Func<uint, byte[]> dictionary)
+    /// <returns>Also the logged certificate, null for an entry with its own payload.</returns>
+    public static (byte[] Leaf, byte[] Tail, LoggedCertificate? Certificate) ReadEntry(Txn txn, CtEntry entry)
     {
         if (entry.Certificate is not { } fingerprint)
         {
-            var payload = EntryCodec.Decompress(entry.Payload, entry.RawLength, entry.Dictionary == 0 ? [] : dictionary(entry.Dictionary));
-            return (payload[..entry.LeafLength], payload[entry.LeafLength..], 0);
+            return (entry.Leaf, entry.Tail, null);
         }
 
         var certificate = txn.Table<LoggedCertificate>().BySha256.Get(fingerprint);
-        var shared = EntryCodec.Decompress(certificate.Payload, certificate.RawLength,
-            certificate.Dictionary == 0 ? [] : dictionary(certificate.Dictionary));
-        var leaf = CtFormat.JoinLeaf(entry.Format, entry.Timestamp, shared.AsSpan(0, certificate.SignedEntryLength), entry.Extensions);
-        return (leaf, shared[certificate.SignedEntryLength..], certificate.Payload.Length);
+        var leaf = CtFormat.JoinLeaf(entry.Format, entry.Timestamp, certificate.SignedEntry, entry.Extensions);
+        return (leaf, certificate.Precertificate, certificate);
     }
+
+    /// <summary>The length the entity with the ID is stored as, compressed; 0 if there is none.</summary>
+    public static int StoredLength<TEntity>(EntityTable<TEntity> table, ulong id)
+        where TEntity : INmdbxEntity<TEntity>
+        => table.TryGetStoredLength(id, out var length) ? length : 0;
 
     /// <summary>Runs the action in a write transaction, once it's this caller's turn, and commits it.</summary>
     public async Task<T> WriteAsync<T>(Func<Txn, T> action, CancellationToken cancellationToken)
@@ -191,24 +194,27 @@ public sealed class Store : IDisposable
     /// Stores entries of a log, which follow the stored ones, with the logged certificates and the chain certificates
     /// they refer to which may not be stored yet, and the progress of the log, in one transaction.
     /// </summary>
-    /// <returns>The bytes of the logged certificates it stored, which another log hadn't stored yet.</returns>
+    /// <returns>
+    /// The bytes it stored for the entries, and for the logged certificates and their metadata which another log hadn't
+    /// stored yet; without the chain certificates.
+    /// </returns>
     /// <exception cref="InvalidOperationException">The entries don't follow the stored ones of the log.</exception>
     /// <exception cref="InvalidDataException">
     /// Another log stored the precertificate of an entry with another signed entry meanwhile: downloaded again, the
     /// entry gets a payload of its own.
     /// </exception>
     public async Task<long> AppendAsync(uint log, ulong start, ulong treeSize, IReadOnlyList<CtEntry> entries,
-        IReadOnlyDictionary<Fingerprint, LoggedCertificate> loggedCertificates,
+        IReadOnlyDictionary<Fingerprint, NewLoggedCertificate> loggedCertificates,
         IReadOnlyDictionary<Fingerprint, byte[]> chainCertificates, long rawBytes, CancellationToken cancellationToken)
     {
         await this.writer.WaitAsync(cancellationToken);
         try
         {
             var stored = new Dictionary<Fingerprint, int>();
-            long shared;
+            long storedBytes;
             using (var txn = this.Env.StartWrite())
             {
-                shared = this.Append(txn, log, start, treeSize, entries, loggedCertificates, chainCertificates, rawBytes, stored);
+                storedBytes = this.Append(txn, log, start, treeSize, entries, loggedCertificates, chainCertificates, rawBytes, stored);
                 txn.Commit();
             }
 
@@ -218,7 +224,7 @@ public sealed class Store : IDisposable
                 this.certificates[fingerprint] = length;
             }
 
-            return shared;
+            return storedBytes;
         }
         finally
         {
@@ -238,7 +244,7 @@ public sealed class Store : IDisposable
     }
 
     private long Append(Txn txn, uint log, ulong start, ulong treeSize, IReadOnlyList<CtEntry> entries,
-        IReadOnlyDictionary<Fingerprint, LoggedCertificate> loggedCertificates,
+        IReadOnlyDictionary<Fingerprint, NewLoggedCertificate> loggedCertificates,
         IReadOnlyDictionary<Fingerprint, byte[]> chainCertificates, long rawBytes, Dictionary<Fingerprint, int> stored)
     {
         var logs = txn.Table<CtLog>();
@@ -255,21 +261,17 @@ public sealed class Store : IDisposable
         {
             if (!this.IsCertificateStored(fingerprint) && !stored.ContainsKey(fingerprint))
             {
-                table.Upsert(new ChainCertificate
-                {
-                    Sha256 = fingerprint,
-                    Length = der.Length,
-                    Compressed = EntryCodec.Compress(der, null, 1),
-                });
+                table.Upsert(new ChainCertificate { Sha256 = fingerprint, Der = der });
                 stored[fingerprint] = der.Length;
             }
         }
 
-        // The logged certificates which other logs didn't store first; a precertificate stored with another signed
-        // entry fails the transaction.
+        // The logged certificates which other logs didn't store first, with their metadata under the ID each gets; a
+        // precertificate stored with another signed entry fails the transaction.
         var logged = txn.Table<LoggedCertificate>();
-        long sharedBytes = 0;
-        foreach (var certificate in loggedCertificates.Values)
+        var metadataTable = txn.Table<CertificateMetadata>();
+        long storedBytes = 0;
+        foreach (var (certificate, metadata) in loggedCertificates.Values)
         {
             if (certificate.Check == 0 ? logged.BySha256.Contains(certificate.Sha256)
                 : logged.BySha256.TryGet(certificate.Sha256, out var other) && Same(other, certificate))
@@ -278,16 +280,21 @@ public sealed class Store : IDisposable
             }
 
             logged.Insert(certificate);
-            sharedBytes += certificate.Payload.Length;
+            storedBytes += StoredLength(logged, certificate.Id);
+            if (metadata is not null)
+            {
+                metadata.Id = certificate.Id;
+                metadataTable.Insert(metadata);
+                storedBytes += StoredLength(metadataTable, metadata.Id);
+            }
         }
 
         // Inserted: each gets the next ID, and the unique index of the position refuses an entry stored already.
         var entryTable = txn.Table<CtEntry>();
-        long storedBytes = sharedBytes;
         foreach (var entry in entries)
         {
             entryTable.Insert(entry);
-            storedBytes += entry.StoredLength;
+            storedBytes += StoredLength(entryTable, entry.Id);
         }
 
         state.NextIndex = start + (ulong)entries.Count;
@@ -296,7 +303,7 @@ public sealed class Store : IDisposable
         state.StoredBytes += (ulong)storedBytes;
         state.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         logs.Update(state);
-        return sharedBytes;
+        return storedBytes;
 
         static bool Same(LoggedCertificate stored, LoggedCertificate certificate) => stored.Check == certificate.Check
             ? true
@@ -304,6 +311,12 @@ public sealed class Store : IDisposable
                 + "with another signed entry by another log.");
     }
 }
+
+/// <summary>
+/// A logged certificate to store, with its metadata, which gets the ID of the certificate; null if its certificate
+/// couldn't be parsed.
+/// </summary>
+public readonly record struct NewLoggedCertificate(LoggedCertificate Certificate, CertificateMetadata? Metadata);
 
 /// <summary>A database of another format than this version stores, which it doesn't read nor write.</summary>
 public sealed class StoreFormatException(int version) : Exception(

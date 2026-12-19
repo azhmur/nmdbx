@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using MessagePack;
+using nmdbx.CtLogs.Entities;
 using nmdbx.Orm;
 using SerializerFoundation;
 

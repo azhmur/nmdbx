@@ -1,4 +1,5 @@
 using DotMake.CommandLine;
+using nmdbx.CtLogs.Entities;
 using nmdbx.Orm;
 
 namespace nmdbx.CtLogs.Commands;
@@ -20,6 +21,7 @@ public sealed class StatusCommand
         var entries = txn.Table<CtEntry>();
         var certificates = txn.Table<ChainCertificate>();
         var logged = txn.Table<LoggedCertificate>();
+        var metadata = txn.Table<CertificateMetadata>();
 
         Console.WriteLine($"{"#",3} {"Log",-34} {"API",-8} {"State",-9} {"Next",15} {"Entries",12} {"Behind",11} {"Served MB",10} {"Stored MB",10} {"Ratio",6}  Updated");
         ulong raw = 0, stored = 0;
@@ -43,6 +45,7 @@ public sealed class StatusCommand
         var entryBytes = entries.Exists ? MapBytes(entries.Map) : 0;
         var certificateBytes = certificates.Exists ? MapBytes(certificates.Map) : 0;
         var loggedBytes = logged.Exists ? MapBytes(logged.Map) + MapBytes(logged.BySha256.Map) : 0;
+        var metadataBytes = metadata.Exists ? MapBytes(metadata.Map) : 0;
         var count = entries.Count;
         Console.WriteLine();
         Console.WriteLine($"Entries: {count:N0}, {raw / 1e6:N1} MB as served, {stored / 1e6:N1} MB of compressed data "
@@ -50,8 +53,8 @@ public sealed class StatusCommand
         Console.WriteLine($"Pages: {entryBytes / 1e6:N1} MB of entries ({(count == 0 ? 0 : entryBytes / count):F0} B/entry), "
             + $"{loggedBytes / 1e6:N1} MB of {logged.Count:N0} logged certificates "
             + $"({(logged.Count == 0 ? 0 : count / (double)logged.Count):F2} entries each), "
-            + $"{certificateBytes / 1e6:N1} MB of {certificates.Count:N0} chain certificates, "
-            + $"{txn.Table<CompressionDictionary>().Count} dictionaries.");
+            + $"{metadataBytes / 1e6:N1} MB of metadata of {metadata.Count:N0} of them, "
+            + $"{certificateBytes / 1e6:N1} MB of {certificates.Count:N0} chain certificates.");
         Console.WriteLine($"File: {store.Env.GetInfo(txn).mi_geo.current / 1e6:N1} MB.");
     }
 

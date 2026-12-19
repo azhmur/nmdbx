@@ -1,8 +1,8 @@
 # ctlogs: Certificate Transparency logs into nmdbx
 
 A console tool that follows the Certificate Transparency logs Chrome trusts and stores their entries in an nmdbx
-database as they're logged. It uses `nmdbx.Orm` for storage and [LZ4.Managed](https://www.nuget.org/packages/LZ4.Managed)
-for compression. It targets .NET 11, because LZ4.Managed does.
+database as they're logged. It uses `nmdbx.Orm` for storage, which compresses the entities with
+[LZ4.Managed](https://www.nuget.org/packages/LZ4.Managed).
 
 ```
 dotnet run -c Release --project nmdbx.CtLogs -- run                  # follow all logs, from 1024 entries back
@@ -41,10 +41,11 @@ way each log commits its buffered entries first, and the next run resumes every 
 | `logs` | log number, auto-incremented | the log's URL and API, and how far it's downloaded |
 | `entries` | entry ID, auto-incremented | the timestamp, the leaf extensions, the certificate and the chain as fingerprints |
 | `entries.Position` | unique index: log number << 40 \| index | the entry ID |
-| `logged_certificates` | ID, auto-incremented | each certificate or precertificate once, compressed with its `TBSCertificate` |
+| `logged_certificates` | ID, auto-incremented | each certificate or precertificate once, with its `TBSCertificate` |
 | `logged_certificates.Sha256` | unique index: SHA-256 of the certificate or precertificate | the ID |
-| `certificates` | SHA-256 | each chain certificate once, compressed |
-| `dictionaries` | ID, auto-incremented | the LZ4 dictionary content |
+| `certificate_metadata` | ID of the logged certificate | its subject, issuer, serial number, validity, and the DNS names and IP addresses of its subject alternative names |
+| `certificates` | SHA-256 | each chain certificate once |
+| `nmdbx.dictionaries` | entity map and dictionary ID | the LZ4 dictionaries of `nmdbx.Orm`, one for each table it compresses |
 
 - **Certificate deduplication:** a certificate or precertificate is submitted to several logs, 2–3 or more, so it's
   stored once, keyed by its SHA-256 fingerprint (the one crt.sh shows), and each entry refers to it. The record holds
@@ -53,11 +54,18 @@ way each log commits its buffered entries first, and the next run resumes every 
   log's leaf index. A precertificate that a log turned into another `TBSCertificate` than the stored one, which RFC 6962
   doesn't allow, is caught by a check of the signed entry and stored in the entry itself, as are entries that can't be
   parsed.
+- **Certificate metadata:** what a logged certificate says, its names, issuer and validity, is parsed when it's stored
+  and kept beside it, under the same ID, so it can be read without parsing the certificate. A certificate which can't
+  be parsed has none.
 - **Chain deduplication:** chain certificates are stored once by SHA-256 and entries refer to them, since nearly every
   entry repeats one of a few hundred intermediates. Tiled logs already work this way.
-- **Compression:** a logged certificate's signed entry and precertificate are compressed together into one LZ4 block,
-  so the `TBSCertificate`, which both contain, is stored about once. Blocks use a 64 KB dictionary built from the first
-  certificates downloaded, which shares the structure and names common to certificates.
+- **Compression:** the tables are `Compressed` entities of `nmdbx.Orm`, which compresses each record with LZ4 and a
+  dictionary of its table, built from the first 2,048 records it stores, and reads them back as usual. A logged
+  certificate's signed entry and precertificate are in one record, so the `TBSCertificate`, which both contain, is
+  stored about once, and its dictionary holds the structure and names common to certificates. The dictionary of the
+  entries holds the fingerprints of the common chain certificates, which takes an entry from about 180 to 120 bytes.
+  The metadata, text which repeats issuers and the shapes of names, gets a dictionary of its own: about 150 bytes a
+  record on disk. The few hundred chain certificates never get a dictionary, and are compressed without one.
 - **Exact round trip:** `show --verify` fetches an entry again and checks that the stored one is byte-for-byte what the
   log serves, including RFC 6962's `extra_data` rebuilt from the chain.
 - **Append-only entries table:** entries are keyed by the order they're stored in, not by log and index. With entries
@@ -85,7 +93,7 @@ was in 3.2 entries on average:
 
 The duplication depends on what's downloaded: following all logs, as `run` does, finds most certificates in 2–4 of
 them, while one log alone shares nothing. The database records its format version; one of another format, such as from
-before the deduplication, isn't opened, so download into a new one.
+before the compression by `nmdbx.Orm`, isn't opened, so download into a new one.
 
 `bench` reproduces the comparison: LZ4 HC is only about 1% smaller than the fast mode and 4–10× slower, while the
 dictionary saves about 35%.

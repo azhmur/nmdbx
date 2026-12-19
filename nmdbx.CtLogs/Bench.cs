@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using LZ4.Managed;
+using nmdbx.CtLogs.Entities;
 
 namespace nmdbx.CtLogs;
 

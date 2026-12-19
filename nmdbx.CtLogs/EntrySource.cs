@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using nmdbx.CtLogs.Entities;
 
 namespace nmdbx.CtLogs;
 

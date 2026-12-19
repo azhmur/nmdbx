@@ -1,4 +1,5 @@
 using DotMake.CommandLine;
+using nmdbx.CtLogs.Entities;
 using nmdbx.Orm;
 using Spectre.Console;
 
@@ -72,16 +73,6 @@ public sealed class RunCommand : NetworkCommand, ICliRunAsyncWithContextAndRetur
         var (http, client, source) = this.Connect(output);
         using var _ = http;
         using var store = Store.OpenForWriting(this.Db, sync: !this.NoSync);
-        var codec = new EntryCodec(1);
-        using (var txn = store.Env.StartRead())
-        {
-            // The latest dictionary: the entries are compressed with it.
-            if (txn.Table<CompressionDictionary>().All().LastOrDefault() is { } dictionary)
-            {
-                codec.Dictionary = new ActiveDictionary(dictionary.Id, new LZ4.Managed.LZ4Dictionary(dictionary.Content));
-            }
-        }
-
         var options = new DownloadOptions(this.Log, this.Backlog, this.FromStart, this.Window,
             TimeSpan.FromSeconds(this.Poll), TimeSpan.FromHours(6), this.CommitEntries, TimeSpan.FromSeconds(this.CommitInterval));
 
@@ -95,7 +86,7 @@ public sealed class RunCommand : NetworkCommand, ICliRunAsyncWithContextAndRetur
         using var registration = stop.Token.Register(() => output.WriteLine("Stopping: committing what's downloaded..."));
 
         // Each log commits what it buffered when it stops. A failure of the database, e.g. a full disk, stops them all.
-        var downloader = new Downloader(store, client, source, codec, options, output);
+        var downloader = new Downloader(store, client, source, options, output);
         var running = downloader.RunAsync(stop.Token, report: !live);
         if (live)
         {
