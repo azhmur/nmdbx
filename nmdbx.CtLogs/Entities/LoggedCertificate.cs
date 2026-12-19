@@ -47,3 +47,13 @@ public partial class LoggedCertificate
     /// <summary>The precertificate; empty for a certificate.</summary>
     [Key(4)] public byte[] Precertificate { get; set; } = [];
 }
+
+/// <summary>
+/// The <see cref="LoggedCertificate.Check"/> of a logged certificate, read without its signed entry and precertificate,
+/// which are skipped rather than allocated.
+/// </summary>
+[MessagePackObject]
+public struct LoggedCertificateCheck
+{
+    [Key(2)] public ulong Check { get; set; }
+}

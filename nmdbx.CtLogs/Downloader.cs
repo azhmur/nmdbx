@@ -360,12 +360,17 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
 
         // The certificates or precertificates, which other logs may have logged, and stored already.
         var split = new (Fingerprint Fingerprint, Range SignedEntry, Range Extensions)?[parts.Count];
+        var candidates = new List<(Fingerprint, EntryFormat)>(parts.Count);
         for (var i = 0; i < parts.Count; i++)
         {
             split[i] = Split(parts[i]);
+            if (split[i] is var (fingerprint, _, _))
+            {
+                candidates.Add((fingerprint, parts[i].Format));
+            }
         }
 
-        var checks = store.FindLoggedCertificates(split.Where(s => s is not null).Select(s => s!.Value.Fingerprint));
+        var checks = store.FindLoggedCertificates(candidates);
         var loggedCertificates = new Dictionary<Fingerprint, NewLoggedCertificate>();
 
         var certificates = new Dictionary<Fingerprint, byte[]>();

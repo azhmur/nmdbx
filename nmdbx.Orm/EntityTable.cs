@@ -802,6 +802,33 @@ public readonly struct EntityTable<TEntity>
         return entity;
     }
 
+    /// <summary>Reads the value with the encoded key as another type, see <see cref="EntityIndex{TEntity, TValue}.TryGetAs{TProjection}"/>.</summary>
+    internal bool TryReadByKeyAs<TProjection>(ReadOnlySpan<byte> key, [MaybeNullWhen(false)] out TProjection projection)
+    {
+        if (!this.Exists || !this.Txn.TryGet(this.map, key, out var value))
+        {
+            projection = default;
+            return false;
+        }
+
+        if (!EntityCompression.IsCompressed(value))
+        {
+            projection = MessagePackSerializer.Deserialize<TProjection>(value, this.options)!;
+            return true;
+        }
+
+        var serialized = EntityCompression.Decompress(this.Txn, TEntity.MapName, value, out var rented);
+        try
+        {
+            projection = MessagePackSerializer.Deserialize<TProjection>(serialized, this.options)!;
+            return true;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
     // Reads the value in place, or decompressed into a pooled array: MessagePack copies whatever the entity keeps, so
     // it refers to neither. A compressed value is read even if the entity type isn't compressed anymore.
     private TEntity Deserialize(ReadOnlySpan<byte> value)

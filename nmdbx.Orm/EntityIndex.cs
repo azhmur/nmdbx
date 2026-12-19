@@ -100,6 +100,34 @@ public readonly struct EntityIndex<TEntity, TValue>
         }
     }
 
+    /// <summary>
+    /// Same as <see cref="TryGet"/>, but reads the entity as <typeparamref name="TProjection"/>: a MessagePack type with
+    /// some of the members of the entity, under the same keys, e.g. its small ones rather than all of them. The members
+    /// it doesn't have are skipped rather than read, so their arrays and strings aren't allocated; a compressed value is
+    /// still decompressed whole.
+    /// </summary>
+    /// <remarks>The primary key, which isn't in the value, isn't set.</remarks>
+    public bool TryGetAs<TProjection>(TValue value, [MaybeNullWhen(false)] out TProjection projection)
+    {
+        Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
+        byte[]? rented = null;
+        try
+        {
+            if (!this.Ready() || !this.TryEncode(value, buffer, out var key, out rented)
+                || !this.table.Txn.TryGet(this.map, key, out var primaryKey))
+            {
+                projection = default;
+                return false;
+            }
+
+            return this.table.TryReadByKeyAs(primaryKey, out projection);
+        }
+        finally
+        {
+            EntityKeys.Return(rented);
+        }
+    }
+
     /// <summary>Whether an entity has the value.</summary>
     public bool Contains(TValue value)
     {

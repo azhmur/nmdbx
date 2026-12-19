@@ -129,16 +129,32 @@ public sealed class Store : IDisposable
         => this.certificates.TryGetValue(fingerprint, out var length) ? length : null;
 
     /// <summary>The logged certificates which are committed, of the fingerprints, with their checks.</summary>
-    public Dictionary<Fingerprint, ulong> FindLoggedCertificates(IEnumerable<Fingerprint> fingerprints)
+    /// <remarks>
+    /// The check of a certificate is 0, so it's only looked up in the index; the one of a precertificate is read without
+    /// the rest of the logged certificate.
+    /// </remarks>
+    public Dictionary<Fingerprint, ulong> FindLoggedCertificates(IReadOnlyCollection<(Fingerprint Fingerprint, EntryFormat Format)> certificates)
     {
-        var found = new Dictionary<Fingerprint, ulong>();
+        var found = new Dictionary<Fingerprint, ulong>(certificates.Count);
         using var txn = this.Env.StartRead();
         var index = txn.Table<LoggedCertificate>().BySha256;
-        foreach (var fingerprint in fingerprints)
+        foreach (var (fingerprint, format) in certificates)
         {
-            if (!found.ContainsKey(fingerprint) && index.TryGet(fingerprint, out var certificate))
+            if (found.ContainsKey(fingerprint))
             {
-                found[fingerprint] = certificate.Check;
+                continue;
+            }
+
+            if (format == EntryFormat.Precert)
+            {
+                if (index.TryGetAs<LoggedCertificateCheck>(fingerprint, out var stored))
+                {
+                    found[fingerprint] = stored.Check;
+                }
+            }
+            else if (index.Contains(fingerprint))
+            {
+                found[fingerprint] = 0;
             }
         }
 
@@ -274,7 +290,7 @@ public sealed class Store : IDisposable
         foreach (var (certificate, metadata) in loggedCertificates.Values)
         {
             if (certificate.Check == 0 ? logged.BySha256.Contains(certificate.Sha256)
-                : logged.BySha256.TryGet(certificate.Sha256, out var other) && Same(other, certificate))
+                : logged.BySha256.TryGetAs<LoggedCertificateCheck>(certificate.Sha256, out var other) && Same(other.Check, certificate))
             {
                 continue;
             }
@@ -305,7 +321,7 @@ public sealed class Store : IDisposable
         logs.Update(state);
         return storedBytes;
 
-        static bool Same(LoggedCertificate stored, LoggedCertificate certificate) => stored.Check == certificate.Check
+        static bool Same(ulong storedCheck, LoggedCertificate certificate) => storedCheck == certificate.Check
             ? true
             : throw new InvalidDataException($"The precertificate {certificate.Sha256} was stored "
                 + "with another signed entry by another log.");

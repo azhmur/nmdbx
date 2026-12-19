@@ -615,7 +615,10 @@ public class IndexTests
         await Assert.That(none).IsEqualTo(0L);
     }
 
+    // Alone: an update rents two buffers of a size from ArrayPool<byte>.Shared, the second from the stacks its threads
+    // share, which other tests renting the same size can empty, so it allocates one.
     [Test]
+    [NotInParallel]
     public async Task CollectionIndexedWrites_AllocateOnlyTheOldEntity()
     {
         using var db = new TestDatabase();
