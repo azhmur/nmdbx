@@ -74,4 +74,29 @@ public class ProjectionTests
             await Assert.That(bySlug.Get("dossier-42").Body.Length).IsEqualTo(2042);
         }
     }
+
+    [Test]
+    public async Task TryGetAs_ByPrimaryKey_ReadsSomeMembers()
+    {
+        using var db = new TestDatabase();
+        using (var txn = db.Write())
+        {
+            var dossiers = txn.Table<Dossier>();
+            for (var i = 1; i <= 10; i++)
+            {
+                dossiers.Insert(new Dossier { Slug = $"dossier-{i}", Body = new byte[2000 + i], Score = i * 7 });
+            }
+
+            txn.Commit();
+        }
+
+        using (var txn = db.Read())
+        {
+            var dossiers = txn.Table<Dossier>();
+            await Assert.That(dossiers.TryGetAs<long, DossierScore>(4L, out var score)).IsTrue();
+            await Assert.That(score.Score).IsEqualTo(28L);
+            await Assert.That(dossiers.TryGetAs<long, DossierScore>(11L, out _)).IsFalse();
+            await Assert.That(() => dossiers.TryGetAs<int, DossierScore>(4, out _)).Throws<ArgumentException>();
+        }
+    }
 }

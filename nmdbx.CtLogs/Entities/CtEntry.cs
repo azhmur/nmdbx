@@ -7,8 +7,8 @@ namespace nmdbx.CtLogs.Entities;
 /// <remarks>
 /// <para>
 /// The certificate or the precertificate of the entry, which most are logged in several logs, is stored once for all of
-/// them, as a <see cref="LoggedCertificate"/>: the entry refers to it by <see cref="Certificate"/>, its fingerprint,
-/// and keeps what's its own, the timestamp and the extensions of its leaf. An entry whose leaf can't be split so, or
+/// them, as a <see cref="LoggedCertificate"/>: the entry refers to it by <see cref="CertificateId"/>, its ID, and
+/// keeps what's its own, the timestamp and the extensions of its leaf. An entry whose leaf can't be split so, or
 /// whose precertificate a log turned into another TBSCertificate than the stored one, has its own payload instead.
 /// </para>
 /// <para>
@@ -43,10 +43,16 @@ public partial class CtEntry
     [Key(2)] public EntryFormat Format { get; set; }
 
     /// <summary>
-    /// The SHA-256 fingerprint of the certificate, or of the precertificate, which is the
-    /// <see cref="LoggedCertificate"/> of the entry; empty for an entry with a payload of its own.
+    /// The <see cref="LoggedCertificate.Id"/> of the certificate, or of the precertificate, of the entry; empty for an
+    /// entry with a payload of its own.
     /// </summary>
-    [Key(3)] public Fingerprint? Certificate { get; set; }
+    [Key(3)] public ulong? CertificateId { get; set; }
+
+    /// <summary>
+    /// Not stored: the fingerprint of a logged certificate which wasn't stored when the entry was prepared, so it has no
+    /// <see cref="CertificateId"/> yet; the store sets it when it stores them together.
+    /// </summary>
+    [IgnoreMember] public Fingerprint? NewCertificate { get; set; }
 
     /// <summary>The extensions of the leaf, e.g. the leaf index of a tiled log, for an entry with a certificate.</summary>
     [Key(4)] public byte[] Extensions { get; set; } = [];
@@ -56,10 +62,10 @@ public partial class CtEntry
 
     // An entry with a payload of its own: a raw one, or one whose precertificate doesn't match the stored one.
 
-    /// <summary>The leaf (MerkleTreeLeaf); empty for an entry with a <see cref="Certificate"/>.</summary>
+    /// <summary>The leaf (MerkleTreeLeaf); empty for an entry with a <see cref="CertificateId"/>.</summary>
     [Key(6)] public byte[] Leaf { get; set; } = [];
 
-    /// <summary>The precertificate or the raw extra data; empty for an entry with a <see cref="Certificate"/>.</summary>
+    /// <summary>The precertificate or the raw extra data; empty for an entry with a <see cref="CertificateId"/>.</summary>
     [Key(7)] public byte[] Tail { get; set; } = [];
 
     [IgnoreMember] public uint LogNumber => (uint)(this.Position >> IndexBits);

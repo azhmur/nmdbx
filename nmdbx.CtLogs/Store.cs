@@ -22,8 +22,9 @@ public sealed class Store : IDisposable
     /// The version of the format of the database, which changes when what's stored does. 2: certificates stored once, as
     /// logged certificates. 3: fingerprints as MessagePack binary, the chain as an array of them. 4: entities
     /// compressed by nmdbx.Orm, with the dictionaries it keeps, and the metadata of the logged certificates.
+    /// 5: entries refer to logged certificates by ID, with a separate map of their IDs by fingerprint.
     /// </summary>
-    public const int FormatVersion = 4;
+    public const int FormatVersion = 5;
 
     private Store(Env env, bool write)
     {
@@ -77,7 +78,8 @@ public sealed class Store : IDisposable
     /// <param name="sync">Whether each commit syncs to the disk, rather than leaving it to the operating system.</param>
     public static Store OpenForWriting(string path, bool sync)
     {
-        // Pages of 16 KB keep entries of up to about 8 KB in the leaves, rather than in pages of their own.
+        // Pages of 64 KB, the largest libmdbx has, keep entries of up to about 32 KB in the leaves, rather than in pages of
+        // their own, and make the trees shallower.
         var create = new CreateParameters
         {
             Geometry = new Geometry
@@ -88,7 +90,7 @@ public sealed class Store : IDisposable
                 SizeUpper = unchecked((nint)(4 * Geometry.TiB)),
                 GrowthStep = 256 * Geometry.MiB,
                 ShrinkThreshold = 1 * Geometry.GiB,
-                PageSize = 16 * Geometry.KiB,
+                PageSize = 64 * Geometry.KiB,
             },
         };
 
@@ -155,34 +157,29 @@ public sealed class Store : IDisposable
     public int? CertificateLength(Fingerprint fingerprint)
         => this.certificates.TryGetValue(fingerprint, out var length) ? length : null;
 
-    /// <summary>The logged certificates which are committed, of the fingerprints, with their checks.</summary>
+    /// <summary>The logged certificates which are committed, of the fingerprints, with their IDs and checks.</summary>
     /// <remarks>
-    /// The check of a certificate is 0, so it's only looked up in the index; the one of a precertificate is read without
-    /// the rest of the logged certificate.
+    /// The ID is read from <see cref="LoggedCertificateIds"/>. The check of a certificate is 0, so it isn't read; the one
+    /// of a precertificate is read without the rest of the logged certificate.
     /// </remarks>
-    public Dictionary<Fingerprint, ulong> FindLoggedCertificates(IReadOnlyCollection<(Fingerprint Fingerprint, EntryFormat Format)> certificates)
+    public Dictionary<Fingerprint, (ulong Id, ulong Check)> FindLoggedCertificates(
+        IReadOnlyCollection<(Fingerprint Fingerprint, EntryFormat Format)> certificates)
     {
-        var found = new Dictionary<Fingerprint, ulong>(certificates.Count);
+        var found = new Dictionary<Fingerprint, (ulong Id, ulong Check)>(certificates.Count);
         using var txn = this.Env.StartRead();
-        var index = txn.Table<LoggedCertificate>().BySha256;
+        using var ids = new LoggedCertificateIds(txn);
+        var logged = txn.Table<LoggedCertificate>();
         foreach (var (fingerprint, format) in certificates)
         {
-            if (found.ContainsKey(fingerprint))
+            if (found.ContainsKey(fingerprint) || !ids.TryGet(fingerprint, out var id))
             {
                 continue;
             }
 
-            if (format == EntryFormat.Precert)
-            {
-                if (index.TryGetAs<LoggedCertificateCheck>(fingerprint, out var stored))
-                {
-                    found[fingerprint] = stored.Check;
-                }
-            }
-            else if (index.Contains(fingerprint))
-            {
-                found[fingerprint] = 0;
-            }
+            var check = format == EntryFormat.Precert && logged.TryGetAs<ulong, LoggedCertificateCheck>(id, out var stored)
+                ? stored.Check
+                : 0;
+            found[fingerprint] = (id, check);
         }
 
         return found;
@@ -201,12 +198,12 @@ public sealed class Store : IDisposable
     /// <returns>Also the logged certificate, null for an entry with its own payload.</returns>
     public static (byte[] Leaf, byte[] Tail, LoggedCertificate? Certificate) ReadEntry(Txn txn, CtEntry entry)
     {
-        if (entry.Certificate is not { } fingerprint)
+        if (entry.CertificateId is not { } id)
         {
             return (entry.Leaf, entry.Tail, null);
         }
 
-        var certificate = txn.Table<LoggedCertificate>().BySha256.Get(fingerprint);
+        var certificate = txn.Table<LoggedCertificate>().Get(id);
         var leaf = CtFormat.JoinLeaf(entry.Format, entry.Timestamp, certificate.SignedEntry, entry.Extensions);
         return (leaf, certificate.Precertificate, certificate);
     }
@@ -237,6 +234,10 @@ public sealed class Store : IDisposable
     /// Stores entries of a log, which follow the stored ones, with the logged certificates and the chain certificates
     /// they refer to which may not be stored yet, and the progress of the log, in one transaction.
     /// </summary>
+    /// <remarks>
+    /// An entry whose logged certificate wasn't stored when it was prepared, its <see cref="CtEntry.NewCertificate"/>,
+    /// gets its <see cref="CtEntry.CertificateId"/>: of the one stored here, or by another log meanwhile.
+    /// </remarks>
     /// <returns>
     /// The bytes it stored for the entries, and for the logged certificates and their metadata which another log hadn't
     /// stored yet; without the chain certificates.
@@ -310,19 +311,30 @@ public sealed class Store : IDisposable
         }
 
         // The logged certificates which other logs didn't store first, with their metadata under the ID each gets; a
-        // precertificate stored with another signed entry fails the transaction.
+        // precertificate stored with another signed entry fails the transaction. The IDs of all, for the entries.
         var logged = txn.Table<LoggedCertificate>();
         var metadataTable = txn.Table<CertificateMetadata>();
+        using var loggedIds = new LoggedCertificateIds(txn);
+        var ids = new Dictionary<Fingerprint, ulong>(loggedCertificates.Count);
         long storedBytes = 0;
         foreach (var (certificate, metadata) in loggedCertificates.Values)
         {
-            if (certificate.Check == 0 ? logged.BySha256.Contains(certificate.Sha256)
-                : logged.BySha256.TryGetAs<LoggedCertificateCheck>(certificate.Sha256, out var other) && Same(other.Check, certificate))
+            if (loggedIds.TryGet(certificate.Sha256, out var id))
             {
+                if (certificate.Check != 0 && logged.TryGetAs<ulong, LoggedCertificateCheck>(id, out var other)
+                    && other.Check != certificate.Check)
+                {
+                    throw new InvalidDataException($"The precertificate {certificate.Sha256} was stored "
+                        + "with another signed entry by another log.");
+                }
+
+                ids[certificate.Sha256] = id;
                 continue;
             }
 
             logged.Insert(certificate);
+            loggedIds.Insert(certificate.Sha256, certificate.Id);
+            ids[certificate.Sha256] = certificate.Id;
             storedBytes += StoredLength(logged, certificate.Id);
             if (metadata is not null)
             {
@@ -336,6 +348,13 @@ public sealed class Store : IDisposable
         var entryTable = txn.Table<CtEntry>();
         foreach (var entry in entries)
         {
+            if (entry.NewCertificate is { } fingerprint)
+            {
+                entry.CertificateId = ids.TryGetValue(fingerprint, out var id)
+                    ? id
+                    : throw new InvalidOperationException($"The logged certificate {fingerprint} of an entry isn't given to store.");
+            }
+
             entryTable.Insert(entry);
             storedBytes += StoredLength(entryTable, entry.Id);
         }
@@ -347,11 +366,6 @@ public sealed class Store : IDisposable
         state.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         logs.Update(state);
         return storedBytes;
-
-        static bool Same(ulong storedCheck, LoggedCertificate certificate) => storedCheck == certificate.Check
-            ? true
-            : throw new InvalidDataException($"The precertificate {certificate.Sha256} was stored "
-                + "with another signed entry by another log.");
     }
 }
 

@@ -22,6 +22,7 @@ public sealed class StatusCommand
         var certificates = txn.Table<ChainCertificate>();
         var logged = txn.Table<LoggedCertificate>();
         var metadata = txn.Table<CertificateMetadata>();
+        using var loggedIds = new LoggedCertificateIds(txn);
 
         Console.WriteLine($"{"#",3} {"Log",-34} {"API",-8} {"State",-9} {"Next",15} {"Entries",12} {"Behind",11} {"Served MB",10} {"Stored MB",10} {"Ratio",6}  Updated");
         ulong raw = 0, stored = 0;
@@ -44,7 +45,7 @@ public sealed class StatusCommand
 
         var entryBytes = entries.Exists ? MapBytes(entries.Map) : 0;
         var certificateBytes = certificates.Exists ? MapBytes(certificates.Map) : 0;
-        var loggedBytes = logged.Exists ? MapBytes(logged.Map) + MapBytes(logged.BySha256.Map) : 0;
+        var loggedBytes = (logged.Exists ? MapBytes(logged.Map) : 0) + (loggedIds.Exists ? MapBytes(loggedIds.Map) : 0);
         var metadataBytes = metadata.Exists ? MapBytes(metadata.Map) : 0;
         var count = entries.Count;
         Console.WriteLine();

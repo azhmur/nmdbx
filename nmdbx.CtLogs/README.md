@@ -39,17 +39,17 @@ way each log commits its buffered entries first, and the next run resumes every 
 | Table | Key | Holds |
 |---|---|---|
 | `logs` | log number, auto-incremented | the log's URL and API, and how far it's downloaded |
-| `entries` | entry ID, auto-incremented | the timestamp, the leaf extensions, the certificate and the chain as fingerprints |
+| `entries` | entry ID, auto-incremented | the timestamp, the leaf extensions, the logged certificate ID and the fingerprints of the chain certificates |
 | `entries.Position` | unique index: log number << 40 \| index | the entry ID |
 | `logged_certificates` | ID, auto-incremented | each certificate or precertificate once, with its `TBSCertificate` |
-| `logged_certificates.Sha256` | unique index: SHA-256 of the certificate or precertificate | the ID |
+| `logged_certificate_ids` | the first 8 bytes of the certificate or precertificate's SHA-256 | the remaining 24 bytes of the SHA-256 and the ID, in fixed-length values |
 | `certificate_metadata` | ID of the logged certificate | its subject, issuer, serial number, validity, and the DNS names and IP addresses of its subject alternative names |
 | `certificates` | SHA-256 | each chain certificate once |
 | `nmdbx.dictionaries` | entity map and dictionary ID | the LZ4 dictionaries of `nmdbx.Orm`, one for each table it compresses |
 
 - **Certificate deduplication:** a certificate or precertificate is submitted to several logs, 2–3 or more, so it's
-  stored once, keyed by its SHA-256 fingerprint (the one crt.sh shows), and each entry refers to it. The record holds
-  what the leaves of all those entries have in common: the certificate, or the issuer key hash and `TBSCertificate`,
+  stored once under an ID found by its SHA-256 fingerprint (the one crt.sh shows), and each entry refers to that ID. The
+  record holds what the leaves of all those entries have in common: the certificate, or the issuer key hash and `TBSCertificate`,
   plus the precertificate. The entry keeps only what's its own: the timestamp and the leaf's extensions, such as a tiled
   log's leaf index. A precertificate that a log turned into another `TBSCertificate` than the stored one, which RFC 6962
   doesn't allow, is caught by a check of the signed entry and stored in the entry itself, as are entries that can't be
@@ -74,15 +74,15 @@ way each log commits its buffered entries first, and the next run resumes every 
   full. Measured with 86 streams: 5,575 B/entry against 965 B/entry appended. The `Position` index finds entries by
   log and index.
 - **Per-log transactions:** each log commits its own entries, buffered until there are `--commit-entries` of them
-  (4,096 by default) or the oldest waited `--commit-interval` (10 s by default), and when it stops. libmdbx allows one
+  (8,192 by default) or the oldest waited `--commit-interval` (30 s by default), and when it stops. libmdbx allows one
   write transaction at a time, so logs take turns through an async gate, which blocks no thread while waiting. Buffering
-  keeps the commits, and their disk syncs, few: catching up, a commit holds about 1,600 entries.
+  reduces the number of commits and disk syncs.
 - **Failure isolation:** a commit that fails affects only its log, which drops its buffer and downloads again from its
   stored position. A full disk or a damaged database stops all logs.
 - **Crash consistency:** each log's progress is updated in the same transaction as its entries, so a crash can't lose or
   duplicate entries, and a duplicate would fail on the unique `Position` index.
 
-Measured over about 400,000 recent entries of all logs, 2,048 from each, in which each certificate or precertificate
+Measured with format 4 over about 400,000 recent entries of all logs, 2,048 from each, in which each certificate or precertificate
 was in 3.2 entries on average:
 
 | Per entry | Bytes |
@@ -93,8 +93,8 @@ was in 3.2 entries on average:
 | On disk: entries and logged-certificate pages, with their indexes | ~520 |
 
 The duplication depends on what's downloaded: following all logs, as `run` does, finds most certificates in 2–4 of
-them, while one log alone shares nothing. The database records its format version; one of another format, such as from
-before the compression by `nmdbx.Orm`, isn't opened, so download into a new one.
+them, while one log alone shares nothing. This version uses database format 5. Download into a new database if you have
+an archive in an earlier format.
 
 `bench` reproduces the comparison: LZ4 HC is only about 1% smaller than the fast mode and 4–10× slower, while the
 dictionary saves about 40%. Trained with FastCover from thousands of entries, it's 4–7% smaller again than the

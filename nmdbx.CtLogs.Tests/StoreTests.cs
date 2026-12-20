@@ -1,0 +1,199 @@
+using nmdbx.CtLogs.Entities;
+using nmdbx.Orm;
+
+namespace nmdbx.CtLogs.Tests;
+
+/// <summary>How the store refers entries to their logged certificates: by the ID of the logged certificate.</summary>
+public class StoreTests
+{
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_new_store_has_pages_of_64_KB_and_the_requested_durability(bool sync)
+    {
+        using var database = new TestStore(sync);
+        var env = database.Store.Env;
+        using (var txn = env.StartRead())
+        {
+            await Assert.That(env.GetStat(txn).ms_psize).IsEqualTo(64u * 1024);
+        }
+
+        await Assert.That(env.GetFlags().HasFlag(MDBX_env_flags.MDBX_SAFE_NOSYNC)).IsEqualTo(!sync);
+        if (sync)
+        {
+            await Assert.That(env.GetFlags().HasFlag(MDBX_env_flags.MDBX_NOMETASYNC)).IsFalse();
+        }
+        await Assert.That(env.GetSyncPeriod()).IsEqualTo(TimeSpan.Zero);
+    }
+
+    [Test]
+    public async Task A_new_store_records_format_5_and_a_format_4_database_cannot_be_opened()
+    {
+        var directory = Directory.CreateTempSubdirectory("ctlogs-tests-");
+        var path = Path.Combine(directory.FullName, "ctlogs.mdbx");
+        try
+        {
+            using (var store = Store.OpenForWriting(path, sync: true))
+            {
+                using var txn = store.Env.StartWrite();
+                var formats = txn.Table<StoreFormat>();
+                await Assert.That(formats.Get(1u).Version).IsEqualTo(5);
+                formats.Upsert(new StoreFormat { Id = 1, Version = 4 });
+                txn.Commit();
+            }
+
+            await Assert.That(() => { using var store = Store.OpenForReading(path); }).Throws<StoreFormatException>();
+            await Assert.That(() => { using var store = Store.OpenForWriting(path, sync: true); }).Throws<StoreFormatException>();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task An_entry_refers_to_its_new_logged_certificate_by_its_ID()
+    {
+        using var database = new TestStore();
+        var log = await database.AddLogAsync("a");
+        var certificate = Certificate(1);
+        var other = Certificate(2);
+
+        await database.AppendAsync(log, 0, [Entry(log, 0, certificate), Entry(log, 1, other), Entry(log, 2, certificate)],
+            [certificate, other]);
+
+        using var txn = database.Store.Env.StartRead();
+        var entries = txn.Table<CtEntry>().All().ToList();
+        var ids = txn.Table<LoggedCertificate>().All().ToDictionary(stored => stored.Sha256, stored => stored.Id);
+        await Assert.That(ids.Count).IsEqualTo(2);
+        await Assert.That(entries.Select(entry => entry.CertificateId))
+            .IsEquivalentTo(new ulong?[] { ids[certificate.Sha256], ids[other.Sha256], ids[certificate.Sha256] });
+
+        var (leaf, tail, logged) = Store.ReadEntry(txn, entries[1]);
+        await Assert.That(logged!.Sha256).IsEqualTo(other.Sha256);
+        await Assert.That(leaf).IsEquivalentTo(CtFormat.JoinLeaf(EntryFormat.X509, 1, other.SignedEntry, [1]));
+        await Assert.That(tail).IsEmpty();
+    }
+
+    [Test]
+    public async Task Entries_of_another_log_refer_to_a_logged_certificate_found_stored()
+    {
+        using var database = new TestStore();
+        var (a, b) = (await database.AddLogAsync("a"), await database.AddLogAsync("b"));
+        var certificate = Certificate(1);
+        await database.AppendAsync(a, 0, [Entry(a, 0, certificate)], [certificate]);
+
+        var found = database.Store.FindLoggedCertificates([(certificate.Sha256, EntryFormat.X509), (Certificate(2).Sha256, EntryFormat.X509)]);
+        await Assert.That(found.Count).IsEqualTo(1);
+        var (id, check) = found[certificate.Sha256];
+        await Assert.That(check).IsEqualTo(0UL);
+
+        var entry = Entry(b, 0, certificate);
+        (entry.CertificateId, entry.NewCertificate) = (id, null);
+        await database.AppendAsync(b, 0, [entry], []);
+
+        using var txn = database.Store.Env.StartRead();
+        var logged = Store.ReadEntry(txn, txn.Table<CtEntry>().ByPosition.Get(CtEntry.MakePosition(b, 0))).Certificate;
+        await Assert.That(logged!.Id).IsEqualTo(id);
+        await Assert.That(txn.Table<LoggedCertificate>().Count).IsEqualTo(1UL);
+    }
+
+    [Test]
+    public async Task A_logged_certificate_another_log_stored_meanwhile_is_referred_to_not_stored_again()
+    {
+        using var database = new TestStore();
+        var (a, b) = (await database.AddLogAsync("a"), await database.AddLogAsync("b"));
+
+        // Both prepared before either is stored, so both bring the logged certificate.
+        var certificate = Certificate(1);
+        await database.AppendAsync(a, 0, [Entry(a, 0, certificate)], [certificate]);
+        await database.AppendAsync(b, 0, [Entry(b, 0, certificate)], [Certificate(1)]);
+
+        using var txn = database.Store.Env.StartRead();
+        var logged = txn.Table<LoggedCertificate>().All().ToList();
+        await Assert.That(logged.Count).IsEqualTo(1);
+        await Assert.That(txn.Table<CtEntry>().All().Select(entry => entry.CertificateId))
+            .IsEquivalentTo(new ulong?[] { logged[0].Id, logged[0].Id });
+    }
+
+    [Test]
+    public async Task The_ID_and_check_of_a_stored_precertificate_are_found()
+    {
+        using var database = new TestStore();
+        var log = await database.AddLogAsync("a");
+        var precertificate = Precertificate(1, check: 7);
+        await database.AppendAsync(log, 0, [Entry(log, 0, precertificate)], [precertificate]);
+
+        var found = database.Store.FindLoggedCertificates([(precertificate.Sha256, EntryFormat.Precert)]);
+
+        await Assert.That(found[precertificate.Sha256]).IsEqualTo((precertificate.Id, 7UL));
+        using var txn = database.Store.Env.StartRead();
+        var (_, tail, _) = Store.ReadEntry(txn, txn.Table<CtEntry>().Get(1UL));
+        await Assert.That(tail).IsEquivalentTo(precertificate.Precertificate);
+    }
+
+    [Test]
+    public async Task A_precertificate_another_log_stored_with_another_signed_entry_fails_the_append()
+    {
+        using var database = new TestStore();
+        var (a, b) = (await database.AddLogAsync("a"), await database.AddLogAsync("b"));
+        await database.AppendAsync(a, 0, [Entry(a, 0, Precertificate(1, check: 7))], [Precertificate(1, check: 7)]);
+
+        var other = Precertificate(1, check: 8);
+        await Assert.That(() => database.AppendAsync(b, 0, [Entry(b, 0, other)], [other])).Throws<InvalidDataException>();
+
+        using var txn = database.Store.Env.StartRead();
+        await Assert.That(txn.Table<CtEntry>().Count).IsEqualTo(1UL);
+    }
+
+    [Test]
+    public async Task An_entry_with_a_payload_of_its_own_has_no_logged_certificate()
+    {
+        using var database = new TestStore();
+        var log = await database.AddLogAsync("a");
+        var entry = new CtEntry { Position = CtEntry.MakePosition(log, 0), Format = EntryFormat.Raw, Leaf = [1, 2], Tail = [3] };
+        await database.AppendAsync(log, 0, [entry], []);
+
+        using var txn = database.Store.Env.StartRead();
+        var stored = txn.Table<CtEntry>().Get(1UL);
+        await Assert.That(stored.CertificateId).IsNull();
+        var (leaf, tail, logged) = Store.ReadEntry(txn, stored);
+        await Assert.That(leaf).IsEquivalentTo(new byte[] { 1, 2 });
+        await Assert.That(tail).IsEquivalentTo(new byte[] { 3 });
+        await Assert.That(logged).IsNull();
+    }
+
+    private static LoggedCertificate Certificate(byte seed)
+    {
+        var der = Enumerable.Repeat(seed, 40).ToArray();
+        return new LoggedCertificate
+        {
+            Sha256 = Fingerprint.Of(der),
+            Format = EntryFormat.X509,
+            SignedEntry = [0, 0, (byte)der.Length, .. der],
+        };
+    }
+
+    private static LoggedCertificate Precertificate(byte seed, ulong check)
+    {
+        var der = Enumerable.Repeat(seed, 40).ToArray();
+        return new LoggedCertificate
+        {
+            Sha256 = Fingerprint.Of(der),
+            Format = EntryFormat.Precert,
+            Check = check,
+            SignedEntry = [.. Enumerable.Repeat((byte)check, 32), 0, 0, 4, 9, 9, 9, 9],
+            Precertificate = der,
+        };
+    }
+
+    /// <summary>An entry prepared with a logged certificate which wasn't stored yet.</summary>
+    private static CtEntry Entry(uint log, ulong index, LoggedCertificate certificate) => new()
+    {
+        Position = CtEntry.MakePosition(log, index),
+        Timestamp = (long)index,
+        Format = certificate.Format,
+        NewCertificate = certificate.Sha256,
+        Extensions = [1],
+    };
+}

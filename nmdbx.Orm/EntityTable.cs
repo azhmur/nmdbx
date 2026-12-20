@@ -179,6 +179,31 @@ public readonly struct EntityTable<TEntity>
         }
     }
 
+    /// <summary>
+    /// Same as <see cref="TryGet{TKey}"/>, but reads the entity as <typeparamref name="TProjection"/>: a MessagePack type
+    /// with some of the members of the entity, under the same keys, e.g. its small ones rather than all of them. The
+    /// members it doesn't have are skipped rather than read, so their arrays and strings aren't allocated; a compressed
+    /// value is still decompressed whole.
+    /// </summary>
+    /// <remarks>The primary key, which isn't in the value, isn't set.</remarks>
+    /// <inheritdoc cref="Get{TKey}" path="/typeparam"/>
+    /// <exception cref="ArgumentException"><typeparamref name="TKey"/> is not the type of the primary key.</exception>
+    public bool TryGetAs<TKey, TProjection>(TKey key, [MaybeNullWhen(false)] out TProjection projection)
+    {
+        this.CheckKeyType<TKey>();
+
+        Span<byte> buffer = stackalloc byte[EntityKeys.BufferSize];
+        var encodedKey = TEntity.EncodeKeyValue(key, buffer, out var rented);
+        try
+        {
+            return this.TryReadByKeyAs(encodedKey, out projection);
+        }
+        finally
+        {
+            EntityKeys.Return(rented);
+        }
+    }
+
     /// <summary>Whether an entity with the key exists.</summary>
     /// <inheritdoc cref="Get{TKey}" path="/typeparam"/>
     /// <exception cref="ArgumentException"><typeparamref name="TKey"/> is not the type of the primary key.</exception>

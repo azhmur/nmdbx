@@ -32,11 +32,11 @@ public sealed class RunCommand : NetworkCommand, ICliRunAsyncWithContextAndRetur
 
     [CliOption(Description = "The entries a log buffers before it commits them in a transaction.", HelpName = "entries",
         ValidationPattern = Positive, ValidationMessage = "must be a positive integer")]
-    public int CommitEntries { get; set; } = 4096;
+    public int CommitEntries { get; set; } = 8192;
 
     [CliOption(Description = "How long a log buffers entries at most before it commits them, in seconds.",
         HelpName = "seconds", ValidationPattern = Positive, ValidationMessage = "must be a positive integer")]
-    public int CommitInterval { get; set; } = 10;
+    public int CommitInterval { get; set; } = 30;
 
     [CliOption(Description = "Leaves syncing the commits to the disk to the operating system: faster, and a crash of the "
         + "system, not of the process, can lose the latest commits.")]

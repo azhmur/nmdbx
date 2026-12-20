@@ -73,7 +73,7 @@ public sealed class ShowCommand : NetworkCommand, ICliRunAsyncWithContextAndRetu
         Console.WriteLine($"{log.Description} #{index:N0}, logged {DateTimeOffset.FromUnixTimeMilliseconds(entry.Timestamp):u}, {entry.Format}");
         Console.WriteLine($"  Leaf hash:  {Convert.ToBase64String(SHA256.HashData([0, .. leaf.Span]))}");
         Console.WriteLine($"  Stored:     {storedLength} bytes, of {leaf.Length + tail.Length + chain.Sum(c => c.Length)}"
-            + (entry.Certificate is { } loggedFingerprint ? $", and {sharedLength} bytes of the logged certificate {loggedFingerprint}" : ""));
+            + (logged is not null ? $", and {sharedLength} bytes of the logged certificate {logged.Id}, {logged.Sha256}" : ""));
         if (entry.Format != EntryFormat.Raw)
         {
             var der = CtFormat.LeafCertificate(leaf) ?? tail;

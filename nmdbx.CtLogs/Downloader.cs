@@ -428,7 +428,8 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
             }
         }
 
-        var checks = store.FindLoggedCertificates(candidates);
+        // The stored ones, with their IDs; the ones of this batch with ID 0, which no logged certificate has, until stored.
+        var known = store.FindLoggedCertificates(candidates);
         var loggedCertificates = new Dictionary<Fingerprint, NewLoggedCertificate>();
 
         var certificates = new Dictionary<Fingerprint, byte[]>();
@@ -470,7 +471,7 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
             {
                 var signedEntry = entry.Leaf.Span[signedRange];
                 var check = entry.Format == EntryFormat.Precert ? Store.Check(signedEntry) : 0;
-                if (!checks.TryGetValue(fingerprint1, out var known))
+                if (!known.TryGetValue(fingerprint1, out var stored))
                 {
                     // Parsed here, on the pool, rather than in the write transaction.
                     var der = entry.Format == EntryFormat.X509 ? signedEntry[3..] : entry.Tail.Span;
@@ -484,18 +485,19 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
                             Precertificate = entry.Tail.ToArray(),
                         },
                         CertificateParser.Parse(der));
-                    checks[fingerprint1] = known = check;
+                    known[fingerprint1] = stored = (0, check);
                 }
 
                 // Unless the precertificate is stored with another signed entry: then in a payload of its own.
-                if (known == check)
+                if (stored.Check == check)
                 {
                     prepared[i] = new CtEntry
                     {
                         Position = CtEntry.MakePosition(log.Number, start + (ulong)i),
                         Timestamp = entry.Timestamp,
                         Format = entry.Format,
-                        Certificate = fingerprint1,
+                        CertificateId = stored.Id == 0 ? null : stored.Id,
+                        NewCertificate = stored.Id == 0 ? fingerprint1 : null,
                         Extensions = entry.Leaf.Span[extensions].ToArray(),
                         Chain = chain,
                     };

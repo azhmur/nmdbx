@@ -9,8 +9,8 @@ namespace nmdbx.CtLogs.Entities;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The primary key is the order they were stored in, so the table is appended at its end and its pages stay full; the
-/// unique index of the fingerprint, <c>BySha256</c>, finds one, with pages of small records of which random inserts
+/// The primary key is the order they were stored in, so the table is appended at its end and its pages stay full;
+/// <see cref="LoggedCertificateIds"/> finds one by its fingerprint, with pages of small records of which random inserts
 /// leave a part empty.
 /// </para>
 /// <para>
@@ -26,9 +26,11 @@ public partial class LoggedCertificate
     [IgnoreMember, NmdbxPrimaryKey(AutoIncrement = true)]
     public ulong Id { get; set; }
 
-    /// <summary>The SHA-256 of the certificate, or of the precertificate: the fingerprint crt.sh and others show.</summary>
-    [Key(0), NmdbxIndex(Unique = true)]
-    public Fingerprint Sha256 { get; set; }
+    /// <summary>
+    /// The SHA-256 of the certificate, or of the precertificate: the fingerprint crt.sh and others show, which
+    /// <see cref="LoggedCertificateIds"/> maps to the ID.
+    /// </summary>
+    [Key(0)] public Fingerprint Sha256 { get; set; }
 
     [Key(1)] public EntryFormat Format { get; set; }
 
