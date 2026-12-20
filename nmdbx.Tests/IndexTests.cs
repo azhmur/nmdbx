@@ -183,6 +183,37 @@ public class IndexTests
         await Assert.That(txn.GetMapFlags(byCity.Map).ValueMode).IsEqualTo(ValueMode.MultiOrdinal);
     }
 
+    // A read-only transaction from before the maps were created sees an empty table, and leaves the handles of the
+    // maps to the transactions which see them: libmdbx closes them for all if such a transaction opens them.
+    [Test]
+    public async Task Index_InOlderSnapshot_KeepsTheMapsOfNewerReaders()
+    {
+        using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS);
+        bool olderContains, newerContains;
+        Person? newerPerson;
+
+        using (var older = db.Read())
+        {
+            using (var writer = db.Write())
+            {
+                writer.Table<Person>().Insert(P(1, "Paris", email: "a@example.org"));
+                writer.Commit();
+            }
+
+            using var newer = db.Read();
+            var byEmail = newer.Table<Person>().ByEmail;
+
+            olderContains = older.Table<Person>().ByEmail.Contains("a@example.org");
+
+            newerContains = byEmail.Contains("a@example.org");
+            newerPerson = newer.Table<Person>().ByCity.Find("Paris").FirstOrDefault();
+        }
+
+        await Assert.That(olderContains).IsFalse();
+        await Assert.That(newerContains).IsTrue();
+        await Assert.That(newerPerson?.Id).IsEqualTo(1);
+    }
+
     [Test]
     public async Task UniqueIndex_GetsTheEntity()
     {

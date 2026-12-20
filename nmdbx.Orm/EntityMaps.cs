@@ -11,6 +11,14 @@ internal static class EntityMaps
     public static bool Open(Txn txn, string name, KeyMode keyMode, ValueMode valueMode, Type entityType,
         out MapHandle map, out bool created)
     {
+        // A read-only transaction looks for the map first, rather than opening one its snapshot doesn't have, which
+        // libmdbx can return as valid, or close for the other transactions using it: see Txn.OpenMap.
+        if (txn.IsReadOnly && !txn.HasMap(name))
+        {
+            (map, created) = (default, false);
+            return false;
+        }
+
         var flags = (MDBX_db_flags)keyMode | (MDBX_db_flags)valueMode;
         var error = Native.mdbx_dbi_open(txn.Handle, name, flags, out var dbi);
         created = error == MDBX_error.MDBX_NOTFOUND && !txn.IsReadOnly;

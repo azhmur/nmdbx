@@ -128,6 +128,11 @@ public sealed class Txn : IDisposable
     [OverloadResolutionPriority(1)]
     public MapHandle OpenMap(string? name, MDBX_db_flags flags)
     {
+        if (name is not null && this.IsOutsideSnapshot(EncodeKey(name, stackalloc byte[Utf8Keys.StackSize]), flags))
+        {
+            Exceptions.ThrowOnError(MDBX_error.MDBX_NOTFOUND);
+        }
+
         Exceptions.ThrowOnError(Native.mdbx_dbi_open(this.handle, name, flags, out var dbi));
 
         return new MapHandle(dbi);
@@ -171,6 +176,11 @@ public sealed class Txn : IDisposable
     /// <summary>Opens the map (table) with a binary name and the flags of the C API.</summary>
     public unsafe MapHandle OpenMap(ReadOnlySpan<byte> name, MDBX_db_flags flags)
     {
+        if (this.IsOutsideSnapshot(name, flags))
+        {
+            Exceptions.ThrowOnError(MDBX_error.MDBX_NOTFOUND);
+        }
+
         fixed (byte* namePtr = name)
         {
             var nameVal = new MDBX_val(namePtr, name);
@@ -178,6 +188,48 @@ public sealed class Txn : IDisposable
             Exceptions.ThrowOnError(Native.mdbx_dbi_open2(this.handle, in nameVal, flags, out var dbi));
 
             return new MapHandle(dbi);
+        }
+    }
+
+    /// <summary>
+    /// Whether the transaction sees the named map: one of its snapshot, or one it created. Looks the name up in the
+    /// main map, which holds a record of each named map, without opening the map.
+    /// </summary>
+    public bool HasMap(string name) => this.HasMap(EncodeKey(name, stackalloc byte[Utf8Keys.StackSize]));
+
+    /// <inheritdoc cref="HasMap(string)"/>
+    public bool HasMap(ReadOnlySpan<byte> name)
+    {
+        var error = this.FindMapRecord(name);
+        if (error == MDBX_error.MDBX_NOTFOUND)
+        {
+            return false;
+        }
+
+        Exceptions.ThrowOnError(error);
+        return true;
+    }
+
+    /// <summary>
+    /// Whether a read-only transaction is opening a map its snapshot doesn't have, which it mustn't pass to
+    /// <c>mdbx_dbi_open</c>: the handles of libmdbx belong to the environment, and if another transaction already has
+    /// one for the name, e.g. the write transaction creating the map, libmdbx either returns it as valid, or closes it,
+    /// so that the other transactions using it fail with <see cref="MDBX_error.MDBX_BAD_DBI"/>.
+    /// </summary>
+    /// <remarks>Any other error of the lookup is left to <c>mdbx_dbi_open</c> to report.</remarks>
+    private bool IsOutsideSnapshot(ReadOnlySpan<byte> name, MDBX_db_flags flags)
+        => this.isReadOnly && (flags & MDBX_db_flags.MDBX_CREATE) == 0 && this.FindMapRecord(name) == MDBX_error.MDBX_NOTFOUND;
+
+    // The handle of the main (unnamed) map: MAIN_DBI of libmdbx.
+    private const uint MainMapDbi = 1;
+
+    /// <summary>Looks the name up in the main map, where libmdbx records the named maps.</summary>
+    private unsafe MDBX_error FindMapRecord(ReadOnlySpan<byte> name)
+    {
+        fixed (byte* namePtr = name)
+        {
+            var key = new MDBX_val(namePtr, name);
+            return Native.mdbx_get(this.handle, MainMapDbi, in key, out _);
         }
     }
 

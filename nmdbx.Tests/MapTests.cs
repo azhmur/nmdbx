@@ -122,6 +122,63 @@ public class MapTests
         Assert.Throws<ApplicationException>(() => txn.RenameMap(dbi, "renamed"));
     }
 
+    // libmdbx closes the handle of a name for the whole environment when a transaction opens a map that it doesn't
+    // see, but another transaction created: the writer which created it, and the readers which opened it, get
+    // MDBX_BAD_DBI then.
+    [Test]
+    public async Task OpenMap_MissingFromOlderSnapshot_KeepsTheHandleOfTheWriter()
+    {
+        using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS);
+        db.CreateTable("a");
+        bool found;
+
+        using (var older = db.Read())
+        {
+            using (var writer = db.Write())
+            {
+                var map = writer.CreateMap("late");
+                writer.Put(map, "k1", Bytes("v1"));
+
+                Assert.Throws<NotFoundException>(() => older.OpenMap("late"));
+                Assert.Throws<NotFoundException>(() => older.OpenMap(Bytes("late")));
+
+                writer.Put(map, "k2", Bytes("v2"));
+                writer.Commit();
+            }
+
+            using var newer = db.Read();
+            found = newer.TryGet(newer.OpenMap("late"), Bytes("k2"), out _);
+        }
+
+        await Assert.That(found).IsTrue();
+    }
+
+    [Test]
+    public async Task OpenMap_MissingFromOlderSnapshot_KeepsTheHandleOfNewerReaders()
+    {
+        using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS);
+        db.CreateTable("a");
+        bool found;
+
+        using (var older = db.Read())
+        {
+            using (var writer = db.Write())
+            {
+                writer.Put(writer.CreateMap("late"), "k", Bytes("v"));
+                writer.Commit();
+            }
+
+            using var newer = db.Read();
+            var map = newer.OpenMap("late");
+
+            Assert.Throws<NotFoundException>(() => older.OpenMap("late"));
+
+            found = newer.TryGet(map, Bytes("k"), out _);
+        }
+
+        await Assert.That(found).IsTrue();
+    }
+
     private static List<string> TableNames(TestDatabase db)
     {
         var names = new List<string>();
