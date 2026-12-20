@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -22,6 +23,12 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
 
     /// <summary>The responses which throttled a request so far: 429 Too Many Requests, or 503 Service Unavailable.</summary>
     public long ThrottledResponses => Interlocked.Read(ref this.throttledResponses);
+
+    /// <summary>
+    /// Whether to write the retries and pauses of throttled requests to the log; not when they're displayed otherwise,
+    /// e.g. by host in the live view.
+    /// </summary>
+    public bool ReportThrottling { get; set; } = true;
 
     public const string LogListUrl = "https://www.gstatic.com/ct/log_list/v3/log_list.json";
 
@@ -73,6 +80,16 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
 
         return logs;
     }
+
+    /// <summary>
+    /// How often the host of the URL throttled a request with a 429 or a 503 so far, and how long ago it last did;
+    /// null if it never did.
+    /// </summary>
+    public (long Responses, TimeSpan Since)? Throttling(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri) && this.hosts.TryGetValue(uri.Host, out var host)
+            && host.Since is { } since
+                ? (host.Responses, since)
+                : null;
 
     /// <summary>The size of the tree: of the signed tree head, or the checkpoint of a tiled log.</summary>
     public async Task<ulong> GetTreeSizeAsync(string url, LogKind kind, CancellationToken cancellationToken)
@@ -183,7 +200,7 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
         for (var attempt = 1; ; attempt++)
         {
             TimeSpan? retryAfter = null;
-            var failure = "";
+            var (failure, throttled) = ("", false);
             var site = this.sites.GetOrAdd(Site(uri), _ => new SemaphoreSlim(perSite));
             var host = this.hosts.GetOrAdd(uri.Host, _ => new HostThrottle());
             // Not while the host is paused, waiting without a slot of the site, which its other hosts may use meanwhile.
@@ -257,8 +274,9 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
                     // Too many requests, or an overloaded host: all of its requests pause, and then space out.
                     if (status is 429 or 503)
                     {
+                        throttled = true;
                         Interlocked.Increment(ref this.throttledResponses);
-                        if (host.Throttled(retryAfter) is { } pause && attempt >= 4)
+                        if (host.Throttled(retryAfter) is { } pause && attempt >= 4 && this.ReportThrottling)
                         {
                             log.WriteLine($"  {uri.Host}: {failure}, pausing its requests for {pause.TotalSeconds:F0}s");
                         }
@@ -274,7 +292,7 @@ public sealed class CtClient(HttpClient http, TextWriter log, int perSite = 2)
             var delay = retryAfter is { } asked && asked > TimeSpan.Zero
                 ? TimeSpan.FromSeconds(Math.Min(asked.TotalSeconds, 300))
                 : TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt), 60) * (0.5 + Random.Shared.NextDouble()));
-            if (attempt >= 4)
+            if (attempt >= 4 && (!throttled || this.ReportThrottling))
             {
                 log.WriteLine($"  {uri.Host}: {failure}, retrying in {delay.TotalSeconds:F0}s");
             }
@@ -294,6 +312,21 @@ internal sealed class HostThrottle
 
     private readonly Lock gate = new();
     private DateTimeOffset pausedUntil;
+    private long responses;
+    private long lastResponse;
+
+    /// <summary>The responses which throttled a request of the host so far.</summary>
+    public long Responses => Interlocked.Read(ref this.responses);
+
+    /// <summary>How long ago the host last throttled a request; null if it never did.</summary>
+    public TimeSpan? Since
+    {
+        get
+        {
+            var last = Interlocked.Read(ref this.lastResponse);
+            return last == 0 ? null : Stopwatch.GetElapsedTime(last);
+        }
+    }
 
     /// <summary>How long a request must wait for the pause to end.</summary>
     public TimeSpan Wait()
@@ -309,6 +342,8 @@ internal sealed class HostThrottle
     /// <returns>The pause, if the host wasn't paused already, else null.</returns>
     public TimeSpan? Throttled(TimeSpan? retryAfter)
     {
+        Interlocked.Increment(ref this.responses);
+        Interlocked.Exchange(ref this.lastResponse, Stopwatch.GetTimestamp());
         lock (this.gate)
         {
             // The other requests already sent when the host throttled are throttled too: one pause for all of them.

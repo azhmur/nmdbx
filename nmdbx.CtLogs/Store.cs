@@ -46,6 +46,33 @@ public sealed class Store : IDisposable
     /// <summary>The chain certificates committed so far.</summary>
     public int CertificateCount => this.certificates.Count;
 
+    /// <summary>
+    /// The bytes of the pages the tables use, of all of them, with their keys and indexes, as of the latest commit;
+    /// without the free pages, and the space the file grew to before it needs it.
+    /// </summary>
+    public long PageBytes()
+    {
+        using var txn = this.Env.StartRead();
+        return PageBytes(this.Env, txn);
+    }
+
+    /// <inheritdoc cref="PageBytes()"/>
+    public static long PageBytes(Env env, Txn txn)
+    {
+        // Each named table, enumerated: the statistics of the environment leave out some of those the transaction
+        // didn't open. Then the main table, which holds their names.
+        ulong pages = 0;
+        txn.EnumerateTables((_, _, in _, _, in stat, _) =>
+        {
+            pages += stat.ms_branch_pages + stat.ms_leaf_pages + stat.ms_overflow_pages;
+            return 0;
+        }, 0);
+
+        var main = txn.GetMapStat(txn.OpenMap());
+        pages += main.ms_branch_pages + main.ms_leaf_pages + main.ms_overflow_pages;
+        return (long)pages * env.GetStat(txn).ms_psize;
+    }
+
     /// <summary>Opens the database to download into, creating it if it doesn't exist.</summary>
     /// <param name="sync">Whether each commit syncs to the disk, rather than leaving it to the operating system.</param>
     public static Store OpenForWriting(string path, bool sync)

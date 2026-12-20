@@ -19,7 +19,7 @@ public abstract class NetworkCommand
     protected const string Positive = "^[1-9][0-9]*$";
 
     [CliOption(Description = "The User-Agent of the requests. Log operators ask monitors to include a contact.", HelpName = "text")]
-    public string UserAgent { get; set; } = "ctlogs-nmdbx/0.1";
+    public string UserAgent { get; set; } = "claude (claude@anthropic.com)";
 
     [CliOption(Description = "The requests at once to a site, e.g. all the logs of geomys.org.", HelpName = "requests",
         ValidationPattern = Positive, ValidationMessage = "must be a positive integer")]

@@ -55,7 +55,8 @@ public sealed class StatusCommand
             + $"({(logged.Count == 0 ? 0 : count / (double)logged.Count):F2} entries each), "
             + $"{metadataBytes / 1e6:N1} MB of metadata of {metadata.Count:N0} of them, "
             + $"{certificateBytes / 1e6:N1} MB of {certificates.Count:N0} chain certificates.");
-        Console.WriteLine($"File: {store.Env.GetInfo(txn).mi_geo.current / 1e6:N1} MB.");
+        Console.WriteLine($"File: {store.Env.GetInfo(txn).mi_geo.current / 1e6:N1} MB, of which {Store.PageBytes(store.Env, txn) / 1e6:N1} MB "
+            + "of pages of all the tables and indexes.");
     }
 
     private static string Cut(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";

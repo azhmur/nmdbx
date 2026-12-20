@@ -34,18 +34,35 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
     private long entries;
     private long commits;
     private long rawBytes;
-    private long storedBytes;
 
-    /// <summary>The progress so far, e.g. to display it.</summary>
-    public DownloadSnapshot Snapshot() => new(Interlocked.Read(ref this.entries), Interlocked.Read(ref this.commits),
-        Interlocked.Read(ref this.rawBytes), Interlocked.Read(ref this.storedBytes), store.CertificateCount,
-        client.ThrottledResponses, this.logs.Values.Select(log => log with { }).ToList());
+    /// <summary>What the database stored before the run: of all its logs, followed in this run or not.</summary>
+    private (long Entries, long RawBytes) before;
+
+    /// <summary>The progress so far, of the whole database, e.g. to display it.</summary>
+    public DownloadSnapshot Snapshot()
+    {
+        var added = Interlocked.Read(ref this.entries);
+        return new(this.before.Entries + added, added, Interlocked.Read(ref this.commits),
+            this.before.RawBytes + Interlocked.Read(ref this.rawBytes),
+            store.PageBytes(), store.CertificateCount,
+            client.ThrottledResponses,
+            this.logs.Values.Select(log => log with { Throttling = client.Throttling(log.Url) }).ToList());
+    }
 
     /// <summary>Follows the logs until cancelled, then commits what they buffered.</summary>
     /// <param name="report">Whether to write the progress to the output every 15 seconds.</param>
     /// <exception cref="MdbxException">The database failed, e.g. it's full, which stops all the logs.</exception>
     public async Task RunAsync(CancellationToken cancellationToken, bool report = true)
     {
+        using (var txn = store.Env.StartRead())
+        {
+            foreach (var log in txn.Table<CtLog>().All())
+            {
+                this.before.Entries += (long)log.Downloaded;
+                this.before.RawBytes += (long)log.RawBytes;
+            }
+        }
+
         using var stop = this.stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = stop.Token;
         var running = new Dictionary<string, Task>();
@@ -127,6 +144,12 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
     private async Task FollowAsync(CtLog log, CancellationToken cancellationToken)
     {
         var state = new LogState(log);
+        // Behind as of the latest tree size stored, until the log answers, which a throttled one may take long to.
+        var status = this.logs.GetOrAdd(log.Number, _ => new LogStatus(log.Description, log.Url)
+        {
+            Entries = (long)log.Downloaded,
+            Behind = log.Started ? log.TreeSize - Math.Min(log.TreeSize, log.NextIndex) : null,
+        });
         var failures = 0;
         var stalled = 0;
         try
@@ -148,7 +171,7 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
                     if (state.Next < treeSize)
                     {
                         var before = state.Next;
-                        await this.DownloadAsync(state, treeSize, cancellationToken);
+                        treeSize = await this.DownloadAsync(state, status, treeSize, cancellationToken);
                         failures = 0;
 
                         // Some logs serve their latest entries a little after their tree head includes them.
@@ -171,7 +194,6 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
                         (failures, stalled) = (0, 0);
                     }
 
-                    var status = this.logs.GetOrAdd(log.Number, _ => new LogStatus(log.Description));
                     status.Behind = treeSize - Math.Min(treeSize, state.Next);
                     var caughtUp = state.Next >= treeSize;
                     var frozen = caughtUp && log.State == "readonly";
@@ -252,28 +274,52 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
 
     /// <summary>
     /// Downloads entries from the next one of the log towards the tree size, a window of batches or tiles at a time,
-    /// buffered in order, and commits the buffer whenever it has enough entries.
+    /// buffered in order, and commits the buffer whenever it has enough entries. In a long download, e.g. of a log
+    /// which throttles, it fetches the tree size again every poll interval, and downloads towards the new one.
     /// </summary>
-    private async Task DownloadAsync(LogState state, ulong treeSize, CancellationToken cancellationToken)
+    /// <returns>The latest tree size.</returns>
+    private async Task<ulong> DownloadAsync(LogState state, LogStatus status, ulong treeSize,
+        CancellationToken cancellationToken)
     {
         var log = state.Log;
         using var window = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var pending = new Queue<(ulong End, Task<PreparedBatch?> Batch)>();
         var cursor = state.Next;
+        var sinceRefresh = Stopwatch.StartNew();
+        Task<ulong>? refresh = null;
         try
         {
             while (true)
             {
+                // Without waiting for it: its requests wait as the others do, while the host is throttled. A failure
+                // keeps the tree size, which the next pass fetches again anyway.
+                if (refresh is { IsCompleted: true })
+                {
+                    if (refresh.IsCompletedSuccessfully && refresh.Result > treeSize)
+                    {
+                        treeSize = refresh.Result;
+                    }
+
+                    _ = refresh.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    (refresh, status.Behind) = (null, treeSize - Math.Min(treeSize, state.Next));
+                    sinceRefresh.Restart();
+                }
+                else if (refresh is null && sinceRefresh.Elapsed >= options.Poll)
+                {
+                    refresh = RefreshAsync(window.Token);
+                }
+
                 while (pending.Count < options.Window && cursor < treeSize)
                 {
-                    var (start, end) = (cursor, source.RangeEnd(log.Kind, cursor, treeSize));
-                    pending.Enqueue((end, Task.Run(() => this.PrepareAsync(log, start, end, treeSize, window.Token))));
+                    // The tree size of the range: the end of a tiled log's last tile depends on it.
+                    var (start, end, size) = (cursor, source.RangeEnd(log.Kind, cursor, treeSize), treeSize);
+                    pending.Enqueue((end, Task.Run(() => this.PrepareAsync(log, start, end, size, window.Token))));
                     cursor = end;
                 }
 
                 if (pending.Count == 0)
                 {
-                    return;
+                    return treeSize;
                 }
 
                 var (batchEnd, task) = pending.Dequeue();
@@ -281,10 +327,11 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
                 if (batch is null)
                 {
                     // None served yet: the rest of the window would leave a gap.
-                    return;
+                    return treeSize;
                 }
 
                 state.Add(batch, treeSize);
+                status.Behind = treeSize - Math.Min(treeSize, state.Next);
                 if (state.Entries.Count >= options.CommitEntries)
                 {
                     await this.CommitAsync(state, cancellationToken);
@@ -292,7 +339,7 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
 
                 if (state.Next < batchEnd)
                 {
-                    return;
+                    return treeSize;
                 }
             }
         }
@@ -304,6 +351,17 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
             {
                 _ = task.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             }
+
+            _ = refresh?.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        // Behind as soon as the log answers, rather than when the next batch arrives, which may take long.
+        async Task<ulong> RefreshAsync(CancellationToken token)
+        {
+            var size = await client.GetTreeSizeAsync(log.Url, log.Kind, token);
+            var latest = Math.Max(size, treeSize);
+            status.Behind = latest - Math.Min(latest, state.Next);
+            return size;
         }
     }
 
@@ -314,10 +372,9 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
     private async Task CommitAsync(LogState state, CancellationToken cancellationToken)
     {
         var count = state.Entries.Count;
-        long stored;
         try
         {
-            stored = await store.AppendAsync(state.Log.Number, state.Committed, state.TreeSize, state.Entries,
+            await store.AppendAsync(state.Log.Number, state.Committed, state.TreeSize, state.Entries,
                 state.LoggedCertificates, state.Certificates, state.RawBytes, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -334,7 +391,6 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
 
         Interlocked.Add(ref this.entries, count);
         Interlocked.Add(ref this.rawBytes, state.RawBytes);
-        Interlocked.Add(ref this.storedBytes, stored);
         Interlocked.Increment(ref this.commits);
         if (this.logs.TryGetValue(state.Log.Number, out var status))
         {
@@ -501,31 +557,44 @@ public sealed class Downloader(Store store, CtClient client, EntrySource source,
                 return;
             }
 
-            var (count, raw, stored) = (Interlocked.Read(ref this.entries), Interlocked.Read(ref this.rawBytes),
-                Interlocked.Read(ref this.storedBytes));
-            var rate = (count - lastEntries) / watch.Elapsed.TotalSeconds;
-            (lastEntries, watch) = (count, Stopwatch.StartNew());
+            var snapshot = this.Snapshot();
+            var (raw, stored) = (snapshot.RawBytes, snapshot.PageBytes);
+            var rate = (snapshot.NewEntries - lastEntries) / watch.Elapsed.TotalSeconds;
+            (lastEntries, watch) = (snapshot.NewEntries, Stopwatch.StartNew());
 
-            var behind = this.logs.Values.Where(value => value.Behind > 0).OrderByDescending(value => value.Behind).ToList();
+            var behind = snapshot.Logs.Where(value => value.Behind > 0).OrderByDescending(value => value.Behind).ToList();
             var most = behind.Count > 0 ? $", most behind: {behind[0].Name} by {behind[0].Behind:N0}" : "";
-            output.WriteLine($"{Now} {count:N0} entries committed ({rate:N0}/s, {Interlocked.Read(ref this.commits):N0} commits), "
-                + $"{raw / 1e6:N0} MB as served, {stored / 1e6:N0} MB stored (x{(stored == 0 ? 0 : raw / (double)stored):F1}), "
-                + $"{store.CertificateCount:N0} chain certificates, {client.ThrottledResponses:N0} throttled requests; "
-                + $"{behind.Count} logs behind{most}");
+            output.WriteLine($"{Now} {snapshot.Entries:N0} entries stored, +{snapshot.NewEntries:N0} in this run ({rate:N0}/s, "
+                + $"{snapshot.Commits:N0} commits), {raw / 1e6:N0} MB as served, {stored / 1e6:N0} MB of pages "
+                + $"(x{(stored == 0 ? 0 : raw / (double)stored):F1}), {snapshot.Certificates:N0} chain certificates, "
+                + $"{snapshot.Throttled:N0} throttled requests; {behind.Count} logs behind{most}");
         }
     }
 
-    /// <summary>A log being followed, as displayed: how many entries it's behind, and stored in this run.</summary>
-    public sealed record LogStatus(string Name)
+    /// <summary>A log being followed, as displayed: how many entries it's behind, and stored in all.</summary>
+    public sealed record LogStatus(string Name, string Url)
     {
-        public ulong Behind { get; set; }
+        /// <summary>
+        /// How often the host of the log throttled a request, which other logs of the host share, and how long ago it
+        /// last did; null if it never did. Set in a snapshot.
+        /// </summary>
+        public (long Responses, TimeSpan Since)? Throttling { get; init; }
+
+        /// <summary>
+        /// As of the latest tree size: the one stored, until the log answers. Null until then for a log which never
+        /// started.
+        /// </summary>
+        public ulong? Behind { get; set; }
 
         public long Entries { get; set; }
     }
 
-    /// <summary>The progress of a run: the entries committed, and the logs.</summary>
-    public sealed record DownloadSnapshot(long Entries, long Commits, long RawBytes, long StoredBytes, int Certificates,
-        long Throttled, IReadOnlyList<LogStatus> Logs);
+    /// <summary>
+    /// The progress of a run: the entries stored in the database, of which <paramref name="NewEntries"/> in this run,
+    /// the bytes the logs served for them, the pages the database uses, the commits of the run, and the logs.
+    /// </summary>
+    public sealed record DownloadSnapshot(long Entries, long NewEntries, long Commits, long RawBytes, long PageBytes,
+        int Certificates, long Throttled, IReadOnlyList<LogStatus> Logs);
 
     /// <summary>The entries of a range, prepared for storing.</summary>
     /// <param name="LoggedCertificates">The ones which weren't stored when the batch was prepared.</param>

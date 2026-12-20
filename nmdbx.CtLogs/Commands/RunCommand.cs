@@ -72,6 +72,9 @@ public sealed class RunCommand : NetworkCommand, ICliRunAsyncWithContextAndRetur
         TextWriter output = live ? messages : Console.Out;
         var (http, client, source) = this.Connect(output);
         using var _ = http;
+
+        // The live view lists the throttled logs, with their hosts' throttled requests, in a table of their own.
+        client.ReportThrottling = !live;
         using var store = Store.OpenForWriting(this.Db, sync: !this.NoSync);
         var options = new DownloadOptions(this.Log, this.Backlog, this.FromStart, this.Window,
             TimeSpan.FromSeconds(this.Poll), TimeSpan.FromHours(6), this.CommitEntries, TimeSpan.FromSeconds(this.CommitInterval));
