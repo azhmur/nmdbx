@@ -122,11 +122,15 @@ public class MapTests
         Assert.Throws<ApplicationException>(() => txn.RenameMap(dbi, "renamed"));
     }
 
-    // libmdbx closes the handle of a name for the whole environment when a transaction opens a map that it doesn't
-    // see, but another transaction created: the writer which created it, and the readers which opened it, get
-    // MDBX_BAD_DBI then.
+    // A read-only transaction opens a map that isn't in its snapshot, while another transaction has a handle for its
+    // name. libmdbx mishandles it (https://github.com/Mithril-mine/libmdbx/issues/381), so OpenMap doesn't pass it on:
+    // - v0.15.0 returns the handle, which fails with MDBX_BAD_DBI in the reader: what nmdbx.CtLogs hit. With other
+    //   flags than the map's, it returns MDBX_INCOMPATIBLE and closes the handle for the environment, so the other
+    //   transactions using it fail with MDBX_BAD_DBI.
+    // - later versions return MDBX_NOTFOUND, but close the handle with any flags, the writer's too.
+
     [Test]
-    public async Task OpenMap_MissingFromOlderSnapshot_KeepsTheHandleOfTheWriter()
+    public async Task OpenMap_WhileAWriterCreatesTheMap_IsNotFound_AndTheWriterGoesOn()
     {
         using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS);
         db.CreateTable("a");
@@ -154,7 +158,7 @@ public class MapTests
     }
 
     [Test]
-    public async Task OpenMap_MissingFromOlderSnapshot_KeepsTheHandleOfNewerReaders()
+    public async Task OpenMap_OfAMapNewerThanTheSnapshot_IsNotFound_AndNewerReadersGoOn()
     {
         using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS);
         db.CreateTable("a");
@@ -172,11 +176,67 @@ public class MapTests
             var map = newer.OpenMap("late");
 
             Assert.Throws<NotFoundException>(() => older.OpenMap("late"));
+            Assert.Throws<NotFoundException>(() => older.OpenMapAccede("late"));
 
             found = newer.TryGet(map, Bytes("k"), out _);
         }
 
         await Assert.That(found).IsTrue();
+    }
+
+    [Test]
+    public async Task OpenMap_OfAMapNewerThanTheSnapshot_WithOtherModes_IsNotFound_AndNewerReadersGoOn()
+    {
+        using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS);
+        db.CreateTable("a");
+        bool found;
+
+        using (var older = db.Read())
+        {
+            using (var writer = db.Write())
+            {
+                writer.Put(writer.CreateMap("late"), "k", Bytes("v"));
+                writer.Commit();
+            }
+
+            using var newer = db.Read();
+            var map = newer.OpenMap("late");
+
+            // Rather than an IncompatibleOperationException, as the map doesn't exist for this transaction.
+            Assert.Throws<NotFoundException>(() => older.OpenMap("late", KeyMode.Ordinal));
+
+            found = newer.TryGet(map, Bytes("k"), out _);
+        }
+
+        await Assert.That(found).IsTrue();
+    }
+
+    [Test]
+    public async Task HasMap_SeesTheMapsOfTheSnapshot_AndOfItsOwnTransaction()
+    {
+        using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS);
+        db.CreateTable("a");
+        bool olderHas, writerHas, newerHas, missing;
+
+        using (var older = db.Read())
+        {
+            using (var writer = db.Write())
+            {
+                writer.CreateMap("late");
+                writerHas = writer.HasMap("late");
+                writer.Commit();
+            }
+
+            olderHas = older.HasMap("late");
+            using var newer = db.Read();
+            newerHas = newer.HasMap(Bytes("late"));
+            missing = newer.HasMap("other");
+        }
+
+        await Assert.That(writerHas).IsTrue();
+        await Assert.That(olderHas).IsFalse();
+        await Assert.That(newerHas).IsTrue();
+        await Assert.That(missing).IsFalse();
     }
 
     private static List<string> TableNames(TestDatabase db)

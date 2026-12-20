@@ -183,10 +183,12 @@ public class IndexTests
         await Assert.That(txn.GetMapFlags(byCity.Map).ValueMode).IsEqualTo(ValueMode.MultiOrdinal);
     }
 
-    // A read-only transaction from before the maps were created sees an empty table, and leaves the handles of the
-    // maps to the transactions which see them: libmdbx closes them for all if such a transaction opens them.
+    // A read-only transaction from before the maps were created sees an empty table and index, while a newer one has
+    // the handles of the maps. libmdbx v0.15.0 gave the older one those handles, so that its lookup failed with
+    // MDBX_BAD_DBI, as nmdbx.CtLogs did on a new database; later versions close them for the newer one. See
+    // MapTests and https://github.com/Mithril-mine/libmdbx/issues/381.
     [Test]
-    public async Task Index_InOlderSnapshot_KeepsTheMapsOfNewerReaders()
+    public async Task Index_InSnapshotOlderThanItsMaps_IsEmpty_AndNewerReadersGoOn()
     {
         using var db = new TestDatabase(MDBX_env_flags.MDBX_NOSTICKYTHREADS);
         bool olderContains, newerContains;
