@@ -133,6 +133,111 @@ public class StoreTests
     }
 
     [Test]
+    public async Task An_evicted_precertificate_is_resolved_from_the_database_and_cached_again()
+    {
+        using var database = new TestStore();
+        var store = database.Store;
+        var recent = store.Recent!;
+        var log = await database.AddLogAsync("a");
+        var certificate = Precertificate(1, check: 7);
+        var fingerprint = certificate.Sha256;
+        await database.AppendAsync(log, 0, [Entry(log, 0, certificate)], [certificate]);
+        await Assert.That(recent.TryGet(fingerprint, true, out var committed)).IsTrue();
+        await Assert.That(committed).IsEqualTo((certificate.Id, 7UL));
+
+        // Same partition, enough processed certificates to force a cleanup.
+        for (ulong i = 1; i <= RecentCertificates.PartitionCapacity; i++)
+        {
+            recent.Remember(new Fingerprint(i, fingerprint.B, 0, 0), i, 0);
+        }
+
+        await Assert.That(recent.TryGet(fingerprint, true, out _)).IsFalse();
+        var found = store.FindLoggedCertificates([(fingerprint, EntryFormat.Precert)]);
+        await Assert.That(found[fingerprint]).IsEqualTo(committed);
+        await Assert.That(recent.TryGet(fingerprint, true, out var cached)).IsTrue();
+        await Assert.That(cached).IsEqualTo(committed);
+    }
+
+    [Test]
+    public async Task Preparation_reuses_a_miss_without_returning_ID_zero_and_commit_replaces_it()
+    {
+        using var database = new TestStore();
+        var log = await database.AddLogAsync("a");
+        var certificate = Precertificate(1, check: 7);
+        var key = certificate.Sha256;
+        var cache = database.Store.Recent!;
+        await Assert.That(database.Store.FindLoggedCertificates([(key, EntryFormat.Precert)]).Count).IsEqualTo(0);
+        await Assert.That(cache.TryGet(key, true, out var missing, includeMissing: true)).IsTrue();
+        await Assert.That(missing.Id).IsEqualTo(0UL);
+        await Assert.That(cache.TryGet(key, false, out _)).IsFalse();
+        await Assert.That(cache.TryGet(key, true, out _)).IsFalse();
+        await Assert.That(database.Store.FindLoggedCertificates([(key, EntryFormat.Precert)]).Count).IsEqualTo(0);
+
+        await database.AppendAsync(log, 0, [Entry(log, 0, certificate)], [certificate]);
+        await Assert.That(cache.TryGet(key, true, out var committed)).IsTrue();
+        await Assert.That(committed).IsEqualTo((certificate.Id, 7UL));
+        var found = database.Store.FindLoggedCertificates([(key, EntryFormat.Precert)]);
+        await Assert.That(found[key]).IsEqualTo(committed);
+    }
+
+    [Test]
+    public async Task A_conflicting_precertificate_does_not_leave_a_cached_miss_for_the_retry()
+    {
+        using var database = new TestStore();
+        var log = await database.AddLogAsync("a");
+        var stored = Precertificate(1, check: 7);
+        var other = Precertificate(1, check: 8);
+        database.Store.FindLoggedCertificates([(stored.Sha256, EntryFormat.Precert)]);
+        InsertOutsideCache(database.Store, stored);
+
+        await Assert.That(() => database.AppendAsync(log, 0, [Entry(log, 0, other)], [other])).Throws<InvalidDataException>();
+        var retry = database.Store.FindLoggedCertificates([(other.Sha256, EntryFormat.Precert)]);
+        await Assert.That(retry[other.Sha256]).IsEqualTo((stored.Id, 7UL));
+    }
+
+    [Test]
+    public async Task Writer_rechecks_a_cached_miss_against_its_transaction()
+    {
+        using var database = new TestStore();
+        var log = await database.AddLogAsync("a");
+        var certificate = Certificate(1);
+        database.Store.FindLoggedCertificates([(certificate.Sha256, EntryFormat.X509)]);
+
+        InsertOutsideCache(database.Store, certificate);
+
+        var prepared = Certificate(1);
+        var entry = Entry(log, 0, prepared);
+        await database.AppendAsync(log, 0, [entry], [prepared]);
+        await Assert.That(entry.CertificateId).IsEqualTo((ulong?)certificate.Id);
+        await Assert.That(database.Store.Recent!.TryGet(certificate.Sha256, false, out var cached)).IsTrue();
+        await Assert.That(cached.Id).IsEqualTo(certificate.Id);
+        using var read = database.Store.Env.StartRead();
+        await Assert.That(read.Table<LoggedCertificate>().Count).IsEqualTo(1UL);
+    }
+
+    [Test]
+    public async Task A_failed_append_does_not_publish_the_ID_of_an_uncommitted_certificate()
+    {
+        using var database = new TestStore();
+        var log = await database.AddLogAsync("a");
+        var aborted = Certificate(1);
+        var other = Certificate(2);
+        database.Store.FindLoggedCertificates([(aborted.Sha256, EntryFormat.X509)]);
+        await Assert.That(() => database.AppendAsync(log, 0, [Entry(log, 0, other)], [aborted]))
+            .Throws<InvalidOperationException>();
+
+        await database.AppendAsync(log, 0, [Entry(log, 0, other)], [other]);
+        var found = database.Store.FindLoggedCertificates([(aborted.Sha256, EntryFormat.X509), (other.Sha256, EntryFormat.X509)]);
+        await Assert.That(found.Count).IsEqualTo(1);
+        await Assert.That(found[other.Sha256].Id).IsEqualTo(other.Id);
+
+        var retry = Certificate(1);
+        await database.AppendAsync(log, 1, [Entry(log, 1, retry)], [retry]);
+        await Assert.That(database.Store.Recent!.TryGet(retry.Sha256, false, out var cached)).IsTrue();
+        await Assert.That(cached.Id).IsEqualTo(retry.Id);
+    }
+
+    [Test]
     public async Task A_precertificate_another_log_stored_with_another_signed_entry_fails_the_append()
     {
         using var database = new TestStore();
@@ -161,6 +266,19 @@ public class StoreTests
         await Assert.That(leaf).IsEquivalentTo(new byte[] { 1, 2 });
         await Assert.That(tail).IsEquivalentTo(new byte[] { 3 });
         await Assert.That(logged).IsNull();
+    }
+
+    // Simulate a commit which hasn't published its ID to this cache.
+    private static void InsertOutsideCache(Store store, LoggedCertificate certificate)
+    {
+        using var write = store.Env.StartWrite();
+        write.Table<LoggedCertificate>().Insert(certificate);
+        using (var ids = new LoggedCertificateIds(write))
+        {
+            ids.Insert(certificate.Sha256, certificate.Id);
+        }
+
+        write.Commit();
     }
 
     private static LoggedCertificate Certificate(byte seed)

@@ -40,9 +40,13 @@ public sealed class Store : IDisposable
         {
             this.certificates[certificate.Sha256] = certificate.Der.Length;
         }
+
+        this.Recent = new RecentCertificates();
     }
 
     public Env Env { get; }
+
+    internal RecentCertificates? Recent { get; }
 
     /// <summary>The chain certificates committed so far.</summary>
     public int CertificateCount => this.certificates.Count;
@@ -159,30 +163,76 @@ public sealed class Store : IDisposable
 
     /// <summary>The logged certificates which are committed, of the fingerprints, with their IDs and checks.</summary>
     /// <remarks>
-    /// The ID is read from <see cref="LoggedCertificateIds"/>. The check of a certificate is 0, so it isn't read; the one
-    /// of a precertificate is read without the rest of the logged certificate.
+    /// A batch found entirely in the cache needs no read transaction. On a miss, read the ID from
+    /// <see cref="LoggedCertificateIds"/> and, for a precertificate, its check without the rest of the record.
     /// </remarks>
     public Dictionary<Fingerprint, (ulong Id, ulong Check)> FindLoggedCertificates(
         IReadOnlyCollection<(Fingerprint Fingerprint, EntryFormat Format)> certificates)
     {
         var found = new Dictionary<Fingerprint, (ulong Id, ulong Check)>(certificates.Count);
-        using var txn = this.Env.StartRead();
-        using var ids = new LoggedCertificateIds(txn);
-        var logged = txn.Table<LoggedCertificate>();
-        foreach (var (fingerprint, format) in certificates)
+        Txn? txn = null;
+        LoggedCertificateIds? ids = null;
+        EntityTable<LoggedCertificate> logged = default;
+        try
         {
-            if (found.ContainsKey(fingerprint) || !ids.TryGet(fingerprint, out var id))
+            foreach (var (fingerprint, format) in certificates)
             {
-                continue;
+                if (found.ContainsKey(fingerprint))
+                {
+                    continue;
+                }
+
+                var needCheck = format == EntryFormat.Precert;
+                if (this.Recent != null && this.Recent.TryGet(fingerprint, needCheck, out var cached, includeMissing: true))
+                {
+                    // Leave missing certificates to be prepared by the downloader.
+                    if (cached.Id != 0)
+                    {
+                        found[fingerprint] = cached;
+                    }
+
+                    continue;
+                }
+
+                if (ids == null)
+                {
+                    txn = this.Env.StartRead();
+                    ids = new LoggedCertificateIds(txn);
+                    logged = txn.Table<LoggedCertificate>();
+                }
+
+                if (TryReadCertificate(ids, logged, fingerprint, needCheck, out var stored))
+                {
+                    found[fingerprint] = stored;
+                    this.Recent?.Remember(fingerprint, stored.Id, stored.Check);
+                }
+                else
+                {
+                    this.Recent?.RememberMissing(fingerprint);
+                }
             }
 
-            var check = format == EntryFormat.Precert && logged.TryGetAs<ulong, LoggedCertificateCheck>(id, out var stored)
-                ? stored.Check
-                : 0;
-            found[fingerprint] = (id, check);
+            return found;
+        }
+        finally
+        {
+            ids?.Dispose();
+            txn?.Dispose();
+        }
+    }
+
+    private static bool TryReadCertificate(LoggedCertificateIds ids, EntityTable<LoggedCertificate> logged,
+        Fingerprint fingerprint, bool needCheck, out (ulong Id, ulong Check) stored)
+    {
+        if (!ids.TryGet(fingerprint, out var id))
+        {
+            stored = default;
+            return false;
         }
 
-        return found;
+        var check = needCheck && logged.TryGetAs<ulong, LoggedCertificateCheck>(id, out var value) ? value.Check : 0;
+        stored = (id, check);
+        return true;
     }
 
     /// <summary>The check of the signed entry of a precertificate leaf: see <see cref="LoggedCertificate.Check"/>.</summary>
@@ -255,11 +305,19 @@ public sealed class Store : IDisposable
         try
         {
             var stored = new Dictionary<Fingerprint, int>();
+            var ids = new Dictionary<Fingerprint, (ulong Id, ulong Check)>(loggedCertificates.Count);
             long storedBytes;
             using (var txn = this.Env.StartWrite())
             {
-                storedBytes = this.Append(txn, log, start, treeSize, entries, loggedCertificates, chainCertificates, rawBytes, stored);
+                storedBytes = this.Append(txn, log, start, treeSize, entries, loggedCertificates, chainCertificates,
+                    rawBytes, stored, ids);
                 txn.Commit();
+            }
+
+            // IDs assigned in an aborted transaction can be reused for unrelated certificates.
+            foreach (var (fingerprint, certificate) in ids)
+            {
+                this.Recent?.Remember(fingerprint, certificate.Id, certificate.Check);
             }
 
             // Before the next transaction, so it doesn't store them again.
@@ -284,12 +342,14 @@ public sealed class Store : IDisposable
             this.writer.Release();
         }
 
+        this.Recent?.Dispose();
         this.Env.Dispose();
     }
 
     private long Append(Txn txn, uint log, ulong start, ulong treeSize, IReadOnlyList<CtEntry> entries,
         IReadOnlyDictionary<Fingerprint, NewLoggedCertificate> loggedCertificates,
-        IReadOnlyDictionary<Fingerprint, byte[]> chainCertificates, long rawBytes, Dictionary<Fingerprint, int> stored)
+        IReadOnlyDictionary<Fingerprint, byte[]> chainCertificates, long rawBytes, Dictionary<Fingerprint, int> stored,
+        Dictionary<Fingerprint, (ulong Id, ulong Check)> ids)
     {
         var logs = txn.Table<CtLog>();
         var state = logs.Get(log);
@@ -315,26 +375,29 @@ public sealed class Store : IDisposable
         var logged = txn.Table<LoggedCertificate>();
         var metadataTable = txn.Table<CertificateMetadata>();
         using var loggedIds = new LoggedCertificateIds(txn);
-        var ids = new Dictionary<Fingerprint, ulong>(loggedCertificates.Count);
         long storedBytes = 0;
         foreach (var (certificate, metadata) in loggedCertificates.Values)
         {
-            if (loggedIds.TryGet(certificate.Sha256, out var id))
+            var needCheck = certificate.Check != 0;
+            if ((this.Recent != null && this.Recent.TryGet(certificate.Sha256, needCheck, out var existing))
+                || TryReadCertificate(loggedIds, logged, certificate.Sha256, needCheck, out existing))
             {
-                if (certificate.Check != 0 && logged.TryGetAs<ulong, LoggedCertificateCheck>(id, out var other)
-                    && other.Check != certificate.Check)
+                if (existing.Check != certificate.Check)
                 {
+                    // This transaction will abort. The retry must read the committed check
+                    // even if another writer stored it after we cached a miss.
+                    this.Recent?.ForgetMissing(certificate.Sha256);
                     throw new InvalidDataException($"The precertificate {certificate.Sha256} was stored "
                         + "with another signed entry by another log.");
                 }
 
-                ids[certificate.Sha256] = id;
+                ids[certificate.Sha256] = existing;
                 continue;
             }
 
             logged.Insert(certificate);
             loggedIds.Insert(certificate.Sha256, certificate.Id);
-            ids[certificate.Sha256] = certificate.Id;
+            ids[certificate.Sha256] = (certificate.Id, certificate.Check);
             storedBytes += StoredLength(logged, certificate.Id);
             if (metadata is not null)
             {
@@ -350,8 +413,8 @@ public sealed class Store : IDisposable
         {
             if (entry.NewCertificate is { } fingerprint)
             {
-                entry.CertificateId = ids.TryGetValue(fingerprint, out var id)
-                    ? id
+                entry.CertificateId = ids.TryGetValue(fingerprint, out var resolved)
+                    ? resolved.Id
                     : throw new InvalidOperationException($"The logged certificate {fingerprint} of an entry isn't given to store.");
             }
 

@@ -503,6 +503,48 @@ Warning NMDBX010 means the key is stored as the map key, but MessagePack also se
 The primary key can be private, and can be declared in a base class. To use an entity map with the `Txn` API, open it
 through `EntityTable<T>.Map`, encode keys with `EntityKeys.Encode`, and decode them with `EntityKeys.Decode*`.
 
+## In-memory table for precomputed hashes
+
+`NativeHashTable<TKey, TValue>` is a disposable class for fixed-width unmanaged keys and values.
+The first native word of each key selects a bucket directly. Keys in the same bucket form a chain.
+Equality compares all key bytes, including padding, so use keys with a stable byte representation.
+Zero is a valid key.
+
+Pass the bucket count to allocate a native buffer owned by the table. You can store the table in
+a field and dispose it with the enclosing object.
+
+```csharp
+using nmdbx;
+
+sealed class CertificateCache : IDisposable
+{
+    private readonly NativeHashTable<ulong, uint> ids = new(1_000_000);
+
+    public bool TryAdd(ulong hash, uint id) => this.ids.TryAdd(hash, id);
+    public bool TryGetId(ulong hash, out uint id) => this.ids.TryGetValue(hash, out id);
+    public nuint RemoveOlderThan(uint cutoff) => this.ids.RemoveWhere(id => id < cutoff);
+    public void Dispose() => this.ids.Dispose();
+}
+```
+
+To supply existing storage, pass a `Memory<byte>` or a native pointer and a `nuint` byte length.
+Both constructors initialize an empty table and borrow the buffer by default. Keep it available
+exclusively to the table until disposal. For a buffer allocated by `NativeMemory.Alloc`, pass
+`ownsBuffer: true` to transfer ownership and let the table call `NativeMemory.Free`.
+
+All slots are usable. Even at capacity a miss searches only one chain, so the first word of the
+hash should be well distributed. `TryAdd` returns false for a duplicate or a full table. `TryUpsert`
+can replace an existing value even when full. Removed slots go on a free list for reuse.
+
+For increasing IDs, `RemoveOlderThan` above keeps IDs at or above the cutoff and returns the
+number of slots reclaimed. The caller chooses when to prune. `RemoveWhere` scans the table once
+without storing any age information. For a large table, use `RemoveWhere(match, startBucket, bucketCount)`
+to process a range of buckets at a time. Each range includes all entries chained to those buckets.
+
+`GetByteCount(capacity)` includes the header, bucket heads and chain links. On 64-bit platforms the
+header takes 16 bytes. The indexes use 8 bytes per slot through `uint.MaxValue` slots and 16 bytes
+per slot above that threshold, regardless of the byte length of the buffer.
+
 ## Other .NET bindings for libmdbx
 
 - [mdbx.NET](https://github.com/wangjia184/mdbx.NET): the oldest binding, published on NuGet as [`mdbx.NET`](https://www.nuget.org/packages/mdbx.NET); not updated since 2018.

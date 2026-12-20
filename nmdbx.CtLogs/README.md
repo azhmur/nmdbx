@@ -54,6 +54,12 @@ way each log commits its buffered entries first, and the next run resumes every 
   log's leaf index. A precertificate that a log turned into another `TBSCertificate` than the stored one, which RFC 6962
   doesn't allow, is caught by a check of the signed entry and stored in the entry itself, as are entries that can't be
   parsed.
+- **Recent certificates:** `run` shares a cache of up to 1,048,576 fingerprints, IDs and signed-entry checks across
+  all logs. While preparing batches, downloads reuse both committed IDs and recent misses. A miss uses the reserved
+  ID zero and never supplies an entry's certificate ID. The writer rechecks misses in its transaction and publishes
+  new IDs only after a successful commit. A hit refreshes the entry's age.
+  Each of 64 partitions automatically reclaims older slots when full, keeping roughly the last million lookups
+  and insertions across the cache. The native tables use about 64 MiB in total. Eviction leaves the database intact.
 - **Certificate metadata:** what a logged certificate says, its names, issuer and validity, is parsed when it's stored
   and kept beside it, under the same ID, so it can be read without parsing the certificate. A certificate which can't
   be parsed has none.
