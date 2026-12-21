@@ -126,36 +126,41 @@ public sealed class Store : IDisposable
         }
     }
 
-    /// <summary>Records the format of a new database, and refuses one of another format.</summary>
+    /// <summary>Checks the format and builds missing indexes when opening for writing.</summary>
     /// <exception cref="StoreFormatException">The database is of another format.</exception>
     private static void CheckFormat(Env env, bool write)
     {
         using var txn = write ? env.StartWrite() : env.StartRead();
         var formats = txn.Table<StoreFormat>();
-        if (formats.TryGet(1u, out var format))
+        if (formats.TryGet(1u, out var format) && format.Version != FormatVersion)
         {
-            if (format.Version != FormatVersion)
-            {
-                throw new StoreFormatException(format.Version);
-            }
-
-            return;
+            throw new StoreFormatException(format.Version);
         }
 
         // Before the format was recorded, the databases had entries but no logged certificates.
-        if (txn.Table<CtEntry>().Count > 0)
+        if (format is null && txn.Table<CtEntry>().Count > 0)
         {
             throw new StoreFormatException(1);
         }
 
         if (write)
         {
-            formats.Upsert(new StoreFormat { Id = 1, Version = FormatVersion });
+            if (format is null)
+            {
+                formats.Upsert(new StoreFormat { Id = 1, Version = FormatVersion });
+            }
+
+            // Build ByDomains for existing format 5 archives before the first download.
+            txn.Table<CertificateMetadata>();
             txn.Commit();
         }
     }
 
     public bool IsCertificateStored(Fingerprint fingerprint) => this.certificates.ContainsKey(fingerprint);
+
+    /// <summary>Finds certificates by a DNS name, case-insensitively. Wildcards are literal index keys.</summary>
+    public static EntityIndex<CertificateMetadata, string>.Enumerable FindCertificatesByDomain(Txn txn, string domain)
+        => txn.Table<CertificateMetadata>().ByDomains.Find(CertificateMetadata.NormalizeDomain(domain));
 
     /// <summary>The length of a committed chain certificate, or null.</summary>
     public int? CertificateLength(Fingerprint fingerprint)

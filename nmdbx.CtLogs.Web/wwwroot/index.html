@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CT Monitor · Database overview</title>
+  <link rel="stylesheet" href="monitor.css">
+  <script src="monitor.js" defer></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8.5" ry="3.2"/><path d="M3.5 5v14a8.5 3.2 0 0 0 17 0V5M3.5 12a8.5 3.2 0 0 0 17 0"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="cert" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10l5 5v3M14 2v6h6M7 7h3M7 11h4"/><circle cx="16.5" cy="15" r="4"/><path d="m14 18-1 4 3.5-1.5L20 22l-1-4"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.5M6 17.5h.5"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3.6" d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z" fill="currentColor"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="filter" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="6" r="2.3"/><circle cx="15" cy="17" r="2.3"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+  </svg>
+  <header><div class="wrap nav">
+    <div class="brand"><svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
+      <path fill="#085c5a" d="m18 16 16 9-16 9L2 25z"/>
+      <path fill="#10a08f" stroke="white" stroke-width="1.7" d="m18 8 17 9.5L18 27 1 17.5z"/>
+      <path fill="#14b8a6" stroke="white" stroke-width="1.7" d="m18 0 17 9.5L18 19 1 9.5z"/>
+      <path fill="white" d="m18 6 6 3.5-6 3.5-6-3.5z"/>
+    </svg>CT Monitor</div>
+    <nav aria-label="Main">
+      <a href="/" id="overviewLink">Overview</a>
+      <a href="/search" id="searchLink"><svg><use href="#search"/></svg>Domain search</a>
+    </nav>
+    <div class="source"><svg><use href="#database"/></svg><span id="source">Connecting</span></div>
+    <span id="connection" role="status">Waiting</span>
+  </div></header>
+  <main class="wrap" id="overview" hidden>
+    <div class="heading">
+      <h1>Database overview</h1>
+      <div class="controls"><span id="updated"></span>
+        <button id="toggle"><svg><use href="#pause"/></svg><span>Pause</span></button>
+      </div>
+    </div>
+    <div id="error" role="alert" hidden></div>
+    <div id="dashboard" hidden>
+      <section class="stats" aria-label="Totals">
+        <article><div><i><svg><use href="#layers"/></svg></i>Total entries</div>
+          <strong id="entries"></strong><small><svg><use href="#pulse"/></svg><span id="rate"></span></small></article>
+        <article><div><i><svg><use href="#cert"/></svg></i>Unique certificates</div>
+          <strong id="certificates"></strong><small id="metadata"></small></article>
+        <article><div><i><svg><use href="#list"/></svg></i>Tracked logs</div>
+          <strong id="logs"></strong><small id="behind"></small></article>
+        <article><div><i><svg><use href="#database"/></svg></i>Storage used</div>
+          <strong id="storage"></strong><small id="ratio"></small></article>
+      </section>
+      <div class="charts">
+        <section class="panel">
+          <div class="section-head">
+            <h2>Top operators</h2>
+            <div id="metrics"><button aria-pressed="true" data-key="entries">Entries</button><button aria-pressed="false" data-key="storedBytes">Stored bytes</button></div>
+          </div>
+          <div id="bars"></div>
+        </section>
+        <section class="panel">
+          <div class="section-head"><h2>Storage breakdown</h2></div>
+          <div class="distribution">
+            <div class="ring">
+              <svg id="donut" viewBox="0 0 120 120" aria-hidden="true"></svg>
+              <div><b id="used"></b><span>of file used</span></div>
+            </div>
+            <div id="legend"></div>
+          </div>
+        </section>
+      </div>
+      <section class="panel table">
+        <div class="section-head">
+          <h2>Logs <span id="count"></span></h2>
+          <div class="controls">
+            <label class="search"><svg><use href="#search"/></svg><input type="search" id="query" placeholder="Search logs…" aria-label="Search logs and operators"></label>
+            <label class="select"><svg><use href="#filter"/></svg><select id="filterBy" aria-label="Filter logs by sync status">
+              <option value="">All statuses</option><option>Up to date</option><option>Behind</option><option>Pending</option>
+            </select><svg><use href="#down"/></svg></label>
+          </div>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr>
+              <th><button data-sort="name">Log name</button></th>
+              <th><button data-sort="api">API</button></th>
+              <th><button data-sort="status">Sync status</button></th>
+              <th><button data-sort="entries">Entries</button></th>
+              <th><button data-sort="behind">Behind</button></th>
+              <th><button data-sort="storedBytes">Stored</button></th>
+              <th><button data-sort="updatedAt">Last update</button></th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="footer"><span id="range"></span><button id="prev">Previous</button><button id="next">Next</button></div>
+      </section>
+      <footer><span id="details"></span><span>Read-only · Refreshes every 2 seconds</span></footer>
+    </div>
+  </main>
+  <main class="wrap" id="domainSearch" hidden>
+    <div class="heading"><h1>Domain search</h1></div>
+    <form class="panel lookup" action="/search" role="search">
+      <div class="controls">
+        <label><svg><use href="#search"/></svg>
+          <input id="domain" type="search" name="domain" required maxlength="254" aria-label="Domain name"
+            placeholder="Enter a domain name" autocapitalize="none" spellcheck="false">
+        </label>
+        <button>Search</button>
+      </div>
+      <small>Search an exact name like example.com or a wildcard like *.example.com. Case is ignored.</small>
+    </form>
+    <section class="panel results">
+      <div class="section-head">
+        <h2><span id="resultTitle">Recently added</span><span id="matches" hidden></span></h2>
+        <a href="/search" id="clearDomain" hidden>Clear search</a>
+      </div>
+      <div id="searchMessage" role="status">Loading certificates…</div>
+      <div id="certList"></div>
+      <div class="footer" id="moreRow" hidden><span id="shown"></span><button id="more">Load more</button></div>
+    </section>
+    <footer><span>Newest records first</span><span>Read-only<span id="format"></span></span></footer>
+  </main>
+</body>
+</html>

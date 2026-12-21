@@ -22,6 +22,36 @@ Run `ctlogs --help`, or `ctlogs run --help` for a command, to see all the option
 [System.CommandLine](https://www.nuget.org/packages/System.CommandLine) commands with a source generator. Stop with Ctrl+C or `--for <seconds>`. Either
 way each log commits its buffered entries first, and the next run resumes every log where it stopped.
 
+## Live dashboard
+
+Run [CT Monitor](../nmdbx.CtLogs.Web) alongside the downloader. From the repository root, run each command
+in a separate terminal with the same absolute database path.
+
+```powershell
+dotnet run -c Release --project nmdbx.CtLogs -- run --db "$PWD/ctlogs-live.mdbx"
+dotnet run -c Release --project nmdbx.CtLogs.Web -- --db "$PWD/ctlogs-live.mdbx" --urls http://127.0.0.1:5177
+```
+
+Open [the dashboard](http://127.0.0.1:5177). The web app opens the current database format read-only. It
+waits if the downloader hasn't created the file yet. Keep the server on loopback as it has no authentication.
+
+The dashboard and [domain search](http://127.0.0.1:5177/search) share a read-only environment. If the writer
+outgrows its memory mapping, the web app waits for active reads to finish and reopens the file automatically.
+Every two seconds the server takes a short read transaction shared by all viewers. It reads the log records and
+table statistics only. The browser polls `/api/stats` and shows the average rate of committed entries over the
+last minute or since the page was opened or resumed, whichever is shorter. Buffered downloads appear on commit.
+Pausing affects only that browser tab. **Live** indicates the monitor can read the database, even if the writer
+is stopped. Lag is relative to the last recorded tree size.
+
+Domain search shows the most recently stored certificates with metadata. Select a domain or search for an exact
+DNS name. A wildcard like `*.example.com` is a separate search. Expand a result to see all its names, dates,
+issuer, serial number and SHA-256 fingerprint. Search reads up to 20 results per transaction, newest IDs first.
+The JSON endpoint is `/api/certificates?domain=example.com`. Pass the returned `next` ID as `before` for the next page.
+
+Storage used includes table and index pages. The percentage in the chart is the fraction of the allocated file
+those pages occupy. Per-log stored bytes count compressed records attributed to that log and exclude indexes
+and chain certificates.
+
 ## What it downloads
 
 - **Which logs:** the logs of the [v3 log list](https://www.gstatic.com/ct/log_list/v3/log_list.json) that are usable,
@@ -44,6 +74,7 @@ way each log commits its buffered entries first, and the next run resumes every 
 | `logged_certificates` | ID, auto-incremented | each certificate or precertificate once, with its `TBSCertificate` |
 | `logged_certificate_ids` | the first 8 bytes of the certificate or precertificate's SHA-256 | the remaining 24 bytes of the SHA-256 and the ID, in fixed-length values |
 | `certificate_metadata` | ID of the logged certificate | its subject, issuer, serial number, validity, and the DNS names and IP addresses of its subject alternative names |
+| `certificate_metadata.Domains` | domain name | the IDs of all logged certificates and precertificates listing that name |
 | `certificates` | SHA-256 | each chain certificate once |
 | `nmdbx.dictionaries` | entity map and dictionary ID | the LZ4 dictionaries of `nmdbx.Orm`, one for each table it compresses |
 
@@ -63,6 +94,12 @@ way each log commits its buffered entries first, and the next run resumes every 
 - **Certificate metadata:** what a logged certificate says, its names, issuer and validity, is parsed when it's stored
   and kept beside it, under the same ID, so it can be read without parsing the certificate. A certificate which can't
   be parsed has none.
+- **Domain lookup:** `Store.FindCertificatesByDomain(txn, "example.com")` returns matching metadata once per
+  certificate. Each result's `Id` is the key of its `LoggedCertificate`. The index covers every DNS alternative name,
+  falling back to a DNS common name when there are no DNS alternatives. Lookups ignore case and a trailing dot.
+  Search for `*.example.com` explicitly to find that wildcard. The first writable open of an existing format 5
+  archive builds the domain index from stored metadata.
+  Use the updated writer for subsequent downloads so the index stays current.
 - **Chain deduplication:** chain certificates are stored once by SHA-256 and entries refer to them, since nearly every
   entry repeats one of a few hundred intermediates. Tiled logs already work this way.
 - **Compression:** the tables are `Compressed` entities of `nmdbx.Orm`, which compresses each record with LZ4 and a

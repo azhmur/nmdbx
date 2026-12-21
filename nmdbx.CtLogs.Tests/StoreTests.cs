@@ -52,6 +52,94 @@ public class StoreTests
     }
 
     [Test]
+    public async Task Each_domain_finds_all_certificates_listing_it_once()
+    {
+        using var database = new TestStore();
+        var log = await database.AddLogAsync("a");
+        var first = Certificate(1);
+        var second = Precertificate(2, check: 7);
+        var other = Certificate(3);
+        var unparsed = Certificate(4);
+        await database.Store.AppendAsync(log, 0, 4,
+            [Entry(log, 0, first), Entry(log, 1, second), Entry(log, 2, other), Entry(log, 3, unparsed)],
+            new Dictionary<Fingerprint, NewLoggedCertificate>
+            {
+                [first.Sha256] = new(first, new CertificateMetadata
+                {
+                    Subject = "CN=unused.example",
+                    DnsNames = ["www.example.com", "Example.com", "example.com."],
+                }),
+                [second.Sha256] = new(second, new CertificateMetadata { DnsNames = ["example.com", "*.example.org"] }),
+                [other.Sha256] = new(other, new CertificateMetadata { Subject = "CN=Example Company" }),
+                [unparsed.Sha256] = new(unparsed, null),
+            }, new Dictionary<Fingerprint, byte[]>(), 0, CancellationToken.None);
+
+        using var txn = database.Store.Env.StartRead();
+        var index = txn.Table<CertificateMetadata>().ByDomains;
+        await Assert.That(index.Count).IsEqualTo(4UL);
+        await Assert.That(Store.FindCertificatesByDomain(txn, "EXAMPLE.COM.").Select(metadata => metadata.Id))
+            .IsEquivalentTo(new[] { first.Id, second.Id });
+        await Assert.That(index.Get("www.example.com").DnsNames[1]).IsEqualTo("Example.com");
+        await Assert.That(index.Get("*.example.org").Id).IsEqualTo(second.Id);
+        await Assert.That(index.Contains("unused.example")).IsFalse();
+        await Assert.That(index.Contains("example.org")).IsFalse();
+    }
+
+    [Test]
+    public async Task Indexing_normalized_domains_reuses_the_array_and_preserves_the_original_DNS_names()
+    {
+        var metadata = new CertificateMetadata { DnsNames = ["example.com", "*.example.org"] };
+        await Assert.That(ReferenceEquals(metadata.Domains, metadata.DnsNames)).IsTrue();
+
+        metadata.DnsNames = ["Example.com.", "", ".", "*.Example.org"];
+        await Assert.That(metadata.Domains).IsEquivalentTo(new[] { "example.com", "*.example.org" });
+        await Assert.That(metadata.DnsNames[0]).IsEqualTo("Example.com.");
+    }
+
+    [Test]
+    public async Task The_common_name_fallback_handles_plain_and_quoted_subjects()
+    {
+        var metadata = new CertificateMetadata { Subject = "CN=*.Example.com" };
+        await Assert.That(metadata.Domains.Single()).IsEqualTo("*.example.com");
+        metadata.Subject = "O=\"Example, Inc.\", CN=www.Example.com";
+        await Assert.That(metadata.Domains.Single()).IsEqualTo("www.example.com");
+        metadata.Subject = "CN=\"example.com, Inc.\"";
+        await Assert.That(metadata.Domains).IsEmpty();
+    }
+
+    [Test]
+    public async Task Opening_for_writing_indexes_stored_DNS_names_and_falls_back_to_the_common_name()
+    {
+        var directory = Directory.CreateTempSubdirectory("ctlogs-tests-");
+        var path = Path.Combine(directory.FullName, "ctlogs.mdbx");
+        try
+        {
+            using (var store = Store.OpenForWriting(path, sync: true))
+            {
+                using var txn = store.Env.StartWrite();
+                var metadata = txn.Table<CertificateMetadata>();
+                metadata.Insert(new CertificateMetadata { Id = 42, Subject = "CN=Example.com, O=Example" });
+                metadata.Insert(new CertificateMetadata { Id = 43, DnsNames = ["www.example.com", "example.com"] });
+                txn.Commit();
+
+                // A format 5 database from before the domain index.
+                using var drop = store.Env.StartWrite();
+                drop.DropMap(drop.OpenMapAccede("certificate_metadata.Domains"));
+                drop.Commit();
+            }
+
+            using var reopened = Store.OpenForWriting(path, sync: true);
+            using var read = reopened.Env.StartRead();
+            await Assert.That(Store.FindCertificatesByDomain(read, "example.com").Select(metadata => metadata.Id))
+                .IsEquivalentTo(new[] { 42UL, 43UL });
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public async Task An_entry_refers_to_its_new_logged_certificate_by_its_ID()
     {
         using var database = new TestStore();

@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\nmdbx.CtLogs\nmdbx.CtLogs.csproj" />
+    <ProjectReference Include="..\nmdbx.CtLogs.Web\nmdbx.CtLogs.Web.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -45,4 +45,31 @@ public partial class CertificateMetadata
 
     /// <summary>The IP addresses of the subject alternative name extension.</summary>
     [Key(6)] public string[] IpAddresses { get; set; } = [];
+
+    /// <summary>Domain keys derived from the original names, also when indexing an existing archive.</summary>
+    [IgnoreMember, NmdbxIndex]
+    public string[] Domains
+    {
+        get
+        {
+            if (this.DnsNames.Length == 0)
+            {
+                return CertificateParser.CommonNameDomain(this.Subject) is { } name ? [NormalizeDomain(name)] : [];
+            }
+
+            // Most names are already lowercase. Let the generated index writer loop over the original array
+            // without allocating an iterator or changing the spelling stored in the metadata.
+            foreach (var dnsName in this.DnsNames)
+            {
+                if (dnsName.Length == 0 || !ReferenceEquals(NormalizeDomain(dnsName), dnsName))
+                {
+                    return this.DnsNames.Select(NormalizeDomain).Where(value => value.Length != 0).ToArray();
+                }
+            }
+
+            return this.DnsNames;
+        }
+    }
+
+    public static string NormalizeDomain(string domain) => domain.TrimEnd('.').ToLowerInvariant();
 }
